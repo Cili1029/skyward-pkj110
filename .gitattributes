@@ -1,0 +1,2 @@
+# The PKJ110 build scripts run under WSL and Linux.
+/ports/pkj110/*.sh text eol=lf

@@ -1,0 +1,32 @@
+[device]
+codename = "OP5DD3L1"
+brand = "OPPO"
+model = "OPPO Find X8 Ultra"
+ab = true
+soc = { hans = "骁龙 8 至尊版移动平台", hant = "Snapdragon 8 Elite 行動平台", en = "Snapdragon 8 Elite Mobile Platform" }
+os_version_prop = "ro.build.display.id"
+keep_recovery_build_props = true
+# Stock recovery reports ro.product.device=ossi; the official OTA expects OP5DD3L1.
+ota_device = { name = "OP5DD3L1", boot_project = "24019" }
+
+[display]
+width = 1440
+height = 3168
+density = 640
+diagonal = 6.82
+# .622 DTBO: AA545 has a normal maximum of 3332, AC218 has 3515.
+# Use the lower value if the active panel cannot be identified.
+backlight_normal_max = 3332
+
+[haptics]
+# Stock .622 recovery reports zero in lra_frequency_hz. t_lra_us reports the motor's period.
+resonance = "/sys/class/qcom-haptics/t_lra_us"
+resonance_unit = "period_us"
+strength = { lightest = 0.25, strongest = 0.60 }
+
+[modules]
+sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
+load = ["oplus_bsp_synaptics_tcm2"]
+
+[firmware]
+partition = "modem"
