@@ -20,7 +20,7 @@ pub enum Job {
 /// How a job ended: what it opened, or why it did not.
 pub enum Ended {
     Opened(Result<Opening, String>),
-    Unlocked(Result<Vec<Closed>, String>),
+    Unlocked(Result<Vec<Closed>>),
 }
 
 /// A job done on a thread of its own, which the screen lets go once the
@@ -54,15 +54,11 @@ impl Decryptor {
     }
 }
 
-/// Do `work` with the phone's key service, reached afresh for it, and say
-/// why it failed in words for the page.
-pub fn with_key_service<T>(work: impl FnOnce(&KeyMint) -> Result<T>) -> Result<T, String> {
-    let done = (|| {
-        let binder = Binder::open()?;
-        let service = KeyMint::open(&binder)?;
-        work(&service)
-    })();
-    done.map_err(|e| format!("{e:#}"))
+/// Do `work` with the phone's key service, reached afresh for it.
+fn with_key_service<T>(work: impl FnOnce(&KeyMint) -> Result<T>) -> Result<T> {
+    let binder = Binder::open()?;
+    let service = KeyMint::open(&binder)?;
+    work(&service)
 }
 
 /// Do `work` with what reaching the data partition takes: the phone's key

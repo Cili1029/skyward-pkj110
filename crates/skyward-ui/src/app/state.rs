@@ -8,8 +8,7 @@ use super::*;
 pub struct State {
     /// The language the pages speak.
     pub lang: Lang,
-    /// The language was chosen on the language page, now or at an earlier
-    /// start, where otherwise it is the one the system names.
+    /// The user chose a language on the language page.
     pub language_chosen: bool,
     pub dark: bool,
     pub brightness: f32,
@@ -134,6 +133,7 @@ pub struct State {
     /// The entry the file page describes.
     pub file: Option<FileRow>,
     pub fastboot: Fastboot,
+    pub fastboot_return: Option<FastbootReturn>,
     pub erase: Erase,
     pub asked: Asked,
     /// The entry picked to copy or move, while a folder for it is looked
@@ -154,6 +154,11 @@ pub struct State {
     /// Giving the data partition's files their SELinux labels under way, or
     /// how it last ended.
     pub relabel: Option<RelabelJob>,
+    pub app_thaw_available: bool,
+    pub app_thaw_list: Option<Result<Vec<String>, String>>,
+    pub app_thaw_selected: Option<String>,
+    pub app_thaw_result: Option<Result<(), String>>,
+    pub app_thaw_page: usize,
     /// The filesystem page's partitions, as the runtime last read them, or
     /// why it could not; none until it has.
     pub filesystems: Option<Result<Vec<FsRow>, String>>,
@@ -254,6 +259,7 @@ impl Default for State {
             drive: Folder::new(""),
             file: None,
             fastboot: Fastboot { running: false, link: UsbLink::Unplugged },
+            fastboot_return: None,
             erase: Erase::default(),
             asked: Asked::default(),
             clip: None,
@@ -263,6 +269,11 @@ impl Default for State {
             clash: None,
             job: None,
             relabel: None,
+            app_thaw_available: false,
+            app_thaw_list: None,
+            app_thaw_selected: None,
+            app_thaw_result: None,
+            app_thaw_page: 0,
             filesystems: None,
             fs_chosen: 0,
             fs_action: FsAction::Repair,
@@ -362,6 +373,7 @@ impl State {
             Screen::Wlan => self.wlan.is_some(),
             Screen::SkywardUpdate => self.wlan.is_some() && self.recovery_partitions,
             Screen::Systems => self.dual_boot,
+            Screen::AppThaw | Screen::AppThawConfirm => self.app_thaw_available,
             _ => true,
         }
     }

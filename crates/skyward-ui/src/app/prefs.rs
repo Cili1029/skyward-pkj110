@@ -491,34 +491,31 @@ mod tests {
     }
 
     #[test]
-    fn a_language_chosen_is_kept_and_spoken_over_the_one_the_system_names() {
+    fn a_language_chosen_is_kept_across_starts() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Settings, &f, &i);
-        app.take_settings(None, Some(Lang::Hant));
-        assert_eq!((app.state.lang, app.settings().language), (Lang::Hant, None), "the system's, until one is chosen");
         tap(&mut app, &f, &i, Action::Open(Screen::Language));
         tap(&mut app, &f, &i, Action::Language(Lang::En));
         let kept = app.settings();
         assert_eq!(kept.language.as_deref(), Some("en"));
 
         let mut next = App::new(Screen::Home, W, H, PPD);
-        next.take_settings(Some(&kept), Some(Lang::Hans));
+        next.take_settings(Some(&kept));
         assert_eq!(next.state.lang, Lang::En, "the next start speaks the language chosen");
         assert_eq!(next.settings(), kept, "and keeps it chosen");
     }
 
     #[test]
-    fn with_no_language_chosen_a_start_speaks_the_system_s_or_else_the_one_last_spoken() {
-        let spoke_english = Settings { spoken: Some("en".into()), ..Settings::default() };
-        let mut app = App::new(Screen::Home, W, H, PPD);
-        app.take_settings(Some(&spoke_english), Some(Lang::Hant));
-        assert_eq!(app.state.lang, Lang::Hant, "the one the system names");
-        let mut fastboot = App::new(Screen::Fastboot, W, H, PPD);
-        fastboot.take_settings(Some(&spoke_english), None);
-        assert_eq!(fastboot.state.lang, Lang::En, "a start that names none, as fastboot's");
-        let mut first = App::new(Screen::Fastboot, W, H, PPD);
-        first.take_settings(None, None);
-        assert_eq!(first.state.lang, State::default().lang, "and with nothing kept, the pages' own");
+    fn starts_without_a_supported_choice_use_simplified_chinese() {
+        let followed_system = Settings::read(r#"{"spoken":"en"}"#).unwrap();
+        let removed = Settings::read(r#"{"language":"ja","spoken":"ja","dark":true}"#).unwrap();
+        for kept in [None, Some(&followed_system), Some(&removed)] {
+            let mut app = App::new(Screen::Fastboot, W, H, PPD);
+            app.take_settings(kept);
+            assert_eq!(app.state.lang, Lang::Hans);
+            assert_eq!(app.settings().language, None);
+            assert_eq!(app.state.dark, kept.is_some_and(|settings| settings.dark));
+        }
     }
 
     #[test]
@@ -531,7 +528,7 @@ mod tests {
         app.state.logs_to = 1;
         let kept = app.settings();
         let mut next = App::new(Screen::Home, W, H, PPD);
-        next.take_settings(Some(&kept), None);
+        next.take_settings(Some(&kept));
         assert!(!next.state.vibrate && next.state.check_signature);
         assert_eq!((next.state.backup_to, next.state.logs_to), (Place::UsbDrive, 1));
     }

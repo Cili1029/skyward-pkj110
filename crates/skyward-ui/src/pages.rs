@@ -1,5 +1,5 @@
 use crate::app::{
-    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
+    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, FastbootReturn, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
     ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
@@ -85,6 +85,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Editor => editor(cx),
         Screen::Terminal => terminal(cx),
         Screen::Relabel => relabel(cx),
+        Screen::AppThaw => app_thaw(cx),
+        Screen::AppThawConfirm => app_thaw_confirm(cx),
         Screen::Filesystems => filesystems(cx),
         Screen::Filesystem => filesystem(cx),
         Screen::PartWork => part_work(cx),
@@ -134,6 +136,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::RunScript => (confirm::INSTALL, true),
         Confirm::Merge => (confirm::MERGE, true),
         Confirm::Relabel => (confirm::FIX, true),
+        Confirm::AppThaw => (texts::app_thaw::SWIPE, false),
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
@@ -1894,23 +1897,109 @@ pub fn advanced(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     let mut c = page(cx);
     let top = t.m.content_top;
-    let tools = widgets::list(&mut c, t, f, top, &[
+    let mut rows = vec![
         Row::new(l.pick(texts::page::FILES)).icon(BLUE, Icon::Folder),
         Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
-    ]);
-    let out = hits(&tools.rows, &[
+    ];
+    let mut actions = vec![
         Action::Open(Screen::Files),
         Action::Open(Screen::Terminal),
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
-    ]);
+    ];
+    if cx.state.offers(Screen::AppThaw) {
+        rows.insert(0, Row::new(l.pick(texts::app_thaw::TITLE)).icon(BLUE, Icon::Snowflake));
+        actions.insert(0, Action::Open(Screen::AppThaw));
+    }
+    let tools = widgets::list(&mut c, t, f, top, &rows);
+    let out = hits(&tools.rows, &actions);
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
+}
+
+fn app_thaw(cx: &Ctx) -> Frame {
+    use texts::app_thaw as text;
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let mut out = Vec::new();
+    let bottom = match &s.app_thaw_list {
+        None => widgets::paragraph(&mut c, t, f, top, l.pick(text::READING)),
+        Some(Err(why)) => {
+            if !s.data.storage_open() {
+                let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::UNLOCK_FIRST));
+                let rows = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::DECRYPT))]);
+                out.extend(hits(&rows.rows, &[Action::Open(Screen::Decrypt)]));
+                rows.bottom
+            } else {
+                let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::FAILED));
+                widgets::footnote(&mut c, t, f, y, why)
+            }
+        }
+        Some(Ok(apps)) if apps.is_empty() => widgets::paragraph(&mut c, t, f, top, l.pick(text::NONE)),
+        Some(Ok(apps)) => {
+            let y = widgets::section(&mut c, t, f, top, l.pick(text::DISABLED));
+            let start = s.app_thaw_page * crate::app::APPS_PER_PAGE;
+            let end = (start + crate::app::APPS_PER_PAGE).min(apps.len());
+            let rows: Vec<_> = apps[start..end].iter().map(|name| Row::new(name)).collect();
+            let list = widgets::list(&mut c, t, f, y, &rows);
+            out.extend(hits(&list.rows, &(start..end).map(Action::PickAppThaw).collect::<Vec<_>>()));
+            let mut links = Vec::new();
+            let mut actions = Vec::new();
+            if start > 0 {
+                links.push(Row::new(l.pick(text::PREVIOUS)));
+                actions.push(Action::AppThawPage(s.app_thaw_page - 1));
+            }
+            if end < apps.len() {
+                links.push(Row::new(l.pick(text::NEXT)));
+                actions.push(Action::AppThawPage(s.app_thaw_page + 1));
+            }
+            if links.is_empty() {
+                list.bottom
+            } else {
+                let links = widgets::list(&mut c, t, f, list.bottom + t.m.dp(12.0), &links);
+                out.extend(hits(&links.rows, &actions));
+                links.bottom
+            }
+        }
+    };
+    Frame::new(t, fit(c, t, bottom), out, l.pick(text::TITLE), top)
+}
+
+fn app_thaw_confirm(cx: &Ctx) -> Frame {
+    use texts::app_thaw as text;
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let mut out = Vec::new();
+    let mut bottom = top;
+    if let Some(name) = &s.app_thaw_selected {
+        let facts = [(l.pick(text::PACKAGE), name.clone())];
+        bottom = widgets::info_card(&mut c, t, f, top, &facts);
+        match &s.app_thaw_result {
+            Some(Ok(())) => {
+                bottom = widgets::paragraph(&mut c, t, f, bottom, l.pick(text::DONE));
+            }
+            Some(Err(why)) => {
+                bottom = widgets::paragraph(&mut c, t, f, bottom, l.pick(text::FAILED));
+                bottom = widgets::footnote(&mut c, t, f, bottom, why);
+            }
+            None => {
+                bottom = widgets::paragraph(&mut c, t, f, bottom, l.pick(text::NOTE));
+                let what = Confirm::AppThaw;
+                let (label, danger) = confirm_label(what, s);
+                let track = widgets::confirm(&mut c, t, f, bottom + t.m.dp(24.0), label, danger, s.confirm);
+                bottom = track.y + track.h;
+                out.push(Hit { rect: track, action: Action::Confirm(what) });
+            }
+        }
+    }
+    Frame::new(t, fit(c, t, bottom), out, l.pick(text::TITLE), top)
 }
 
 /// Giving the data partition's files the SELinux labels the installed
@@ -3292,6 +3381,24 @@ pub fn fastboot(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let mut c = page(cx);
     let top = t.m.content_top;
+    let step = match &s.fastboot_return {
+        Some(FastbootReturn::SwitchingUsb) => Some(texts::installing::SWITCHING_USB),
+        Some(FastbootReturn::Preparing) => Some(texts::fastboot::PREPARING_PARTITIONS),
+        _ => None,
+    };
+    if let Some(step) = step {
+        let rows = [Row::new(l.pick(texts::fastboot::RETURNING)).subtitle(l.pick(step)).trail(Trail::None)];
+        let bottom = widgets::list(&mut c, t, f, top, &rows).bottom;
+        return Frame { back: false, ..Frame::new(t, fit(c, t, bottom), Vec::new(), "Fastboot", top) };
+    }
+    let y = if let Some(FastbootReturn::Failed(why)) = &s.fastboot_return {
+        let rows = [Row::new(l.pick(texts::fastboot::RETURN_FAILED)).trail(Trail::None)];
+        let bottom = widgets::list(&mut c, t, f, top, &rows).bottom;
+        let bottom = widgets::footnote(&mut c, t, f, bottom, why);
+        widgets::section(&mut c, t, f, bottom, l.pick(texts::fastboot::STATUS))
+    } else {
+        widgets::section_first(&mut c, t, f, top, l.pick(texts::fastboot::STATUS))
+    };
     let running = l.pick(if s.fastboot.running { texts::fastboot::RUNNING } else { texts::fastboot::NOT_RUNNING });
     let link = l.pick(match s.fastboot.link {
         UsbLink::Connected => texts::fastboot::CONNECTED,
@@ -3307,7 +3414,6 @@ pub fn fastboot(cx: &Ctx) -> Frame {
     if let Some(letter) = slot {
         facts.push(Row::new(l.pick(texts::slot::CURRENT)).trail(Trail::Text(letter)));
     }
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::fastboot::STATUS));
     let state = widgets::list(&mut c, t, f, y, &facts);
     let y = widgets::footnote(&mut c, t, f, state.bottom, l.pick(texts::fastboot::NOTE));
     let y = widgets::section(&mut c, t, f, y, l.pick(texts::fastboot::LEAVE));

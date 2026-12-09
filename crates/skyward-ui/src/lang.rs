@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use icu_casemap::CaseMapper;
 use icu_locale_core::Locale;
 use icu_plurals::{PluralCategory, PluralRules};
@@ -40,7 +40,7 @@ impl Lang {
         match self {
             Lang::Hans => hans,
             Lang::Hant => hant,
-            _ => en,
+            Lang::En => en,
         }
     }
 
@@ -60,32 +60,23 @@ impl Lang {
         String::from(CaseMapper::new().lowercase_to_string(text, &self.locale().id))
     }
 
-    /// The language for a locale: the `zh-CN` a system is built to start
-    /// in, or the one it hands the recovery with the work it asks for,
-    /// which older systems write `zh_CN`. Chinese in that script or, with
-    /// none named, in the one Taiwan, Hong Kong and Macau write in
-    /// traditional characters, any other Chinese in simplified ones; a
-    /// language the pages speak wherever it is spoken, as Brazil's
-    /// Portuguese is read in Portugal too; and every other language in
-    /// English.
+    /// Read a supported locale, including older tags written with
+    /// underscores. An explicit Chinese script takes precedence over the
+    /// region. Taiwan, Hong Kong and Macau default to Traditional Chinese.
     pub fn for_locale(tag: &str) -> Result<Lang> {
-        // ICU takes a hyphen alone between the parts of a locale.
         let locale = Locale::try_from_str(&tag.replace('_', "-")).with_context(|| format!("read the locale {tag:?}"))?;
         let id = locale.id;
-        // Android wrote Indonesian by the code ISO 639 had retired, and
-        // older systems still do.
-        let language = match id.language.as_str() {
-            "in" => "id",
-            other => other,
-        };
-        if language == "zh" {
-            let traditional = match id.script {
-                Some(script) => script.as_str() == "Hant",
-                None => id.region.is_some_and(|r| matches!(r.as_str(), "TW" | "HK" | "MO")),
-            };
-            return Ok(if traditional { Lang::Hant } else { Lang::Hans });
+        match id.language.as_str() {
+            "zh" => {
+                let traditional = match id.script {
+                    Some(script) => script.as_str() == "Hant",
+                    None => id.region.is_some_and(|r| matches!(r.as_str(), "TW" | "HK" | "MO")),
+                };
+                Ok(if traditional { Lang::Hant } else { Lang::Hans })
+            }
+            "en" => Ok(Lang::En),
+            _ => bail!("unsupported locale {tag:?}"),
         }
-        Ok(Lang::ALL.into_iter().find(|l| l.locale().id.language.as_str() == language).unwrap_or(Lang::En))
     }
 }
 
@@ -186,20 +177,8 @@ mod tests {
         assert_eq!(of("zh-Hant-TW"), Lang::Hant);
         assert_eq!(of("zh-Hans-HK"), Lang::Hans, "a script named wins over the region");
         assert_eq!(of("en-US"), Lang::En);
-        assert_eq!(of("tr-TR"), Lang::Tr);
-        assert_eq!(of("ru_RU"), Lang::Ru);
-        assert_eq!(of("uk-UA"), Lang::Uk);
-        assert_eq!([of("es-ES"), of("es-MX"), of("es-419")], [Lang::Es; 3], "Spanish wherever it is spoken");
-        assert_eq!([of("pt-BR"), of("pt-PT")], [Lang::PtBr; 2], "Brazil's Portuguese is read in Portugal too");
-        assert_eq!([of("id-ID"), of("in-ID"), of("in_ID")], [Lang::Id; 3], "by the code Android wrote Indonesian with, too");
-        assert_eq!(of("vi-VN"), Lang::Vi);
-        assert_eq!([of("de-DE"), of("de-AT")], [Lang::De; 2]);
-        assert_eq!([of("fr-FR"), of("fr-CA")], [Lang::Fr; 2]);
-        assert_eq!(of("it-IT"), Lang::It);
-        assert_eq!(of("pl-PL"), Lang::Pl);
-        assert_eq!(of("ja-JP"), Lang::Ja);
-        assert_eq!(of("ko-KR"), Lang::En, "a language the pages do not speak");
-        assert_eq!(of("ar-EG"), Lang::En);
+        assert_eq!(of("zh-MO"), Lang::Hant);
+        assert!(Lang::for_locale("ja-JP").is_err());
         assert!(Lang::for_locale("not a locale").is_err());
     }
 
@@ -214,8 +193,7 @@ mod tests {
     fn each_language_names_itself_and_no_other() {
         let names: BTreeSet<&str> = Lang::ALL.map(Lang::name).into_iter().collect();
         assert_eq!(names.len(), Lang::COUNT);
-        assert_eq!(Lang::ALL.map(Lang::name)[..4], ["简体中文", "繁體中文", "English", "Türkçe"]);
-        assert_eq!(Lang::Ja.name(), "日本語");
+        assert_eq!(Lang::ALL.map(Lang::name), ["简体中文", "繁體中文", "English"]);
     }
 
     #[test]
@@ -226,26 +204,14 @@ mod tests {
         assert_eq!(texts::mount::failed(Lang::Hans, "vendor", "busy"), "挂载 vendor 失败：busy");
         assert_eq!(same("EDL"), [Lang::En; Lang::COUNT].map(|_| "EDL"));
         assert_eq!(Lang::En.among("骁龙", "驍龍", "Snapdragon"), "Snapdragon");
-        assert_eq!(Lang::Tr.among("骁龙", "驍龍", "Snapdragon"), "Snapdragon", "a phone describes itself in Chinese and English alone");
         assert_eq!(Lang::Hant.among("骁龙", "驍龍", "Snapdragon"), "驍龍");
     }
 
     #[test]
     fn a_count_takes_the_form_the_language_gives_it() {
-        use PluralCategory::{Few, Many, One, Other};
+        use PluralCategory::{One, Other};
         assert_eq!([1, 2, 21].map(|n| Lang::En.plural(n)), [One, Other, Other]);
-        assert_eq!([1, 2, 5, 11, 21, 22, 25].map(|n| Lang::Ru.plural(n)), [One, Few, Many, Many, One, Few, Many]);
-        assert_eq!([1, 2, 5, 22].map(|n| Lang::Pl.plural(n)), [One, Few, Many, Few]);
-        assert_eq!([0, 1, 2].map(|n| Lang::Fr.plural(n)), [One, One, Other], "French counts none as one");
-        assert_eq!([1, 2].map(|n| Lang::Hans.plural(n)), [Other, Other], "Chinese has one form");
-        assert_eq!([1, 2].map(|n| Lang::Ja.plural(n)), [Other, Other]);
-    }
-
-    #[test]
-    fn letters_are_made_small_as_the_language_makes_them() {
-        assert_eq!(Lang::En.lowercase("I"), "i");
-        assert_eq!(Lang::Tr.lowercase("I"), "ı", "the dotless i of Turkish");
-        assert_eq!(Lang::Tr.lowercase("İ"), "i");
-        assert_eq!(Lang::Ru.lowercase("Н"), "н");
+        assert_eq!([1, 2].map(|n| Lang::Hans.plural(n)), [Other, Other]);
+        assert_eq!([1, 2].map(|n| Lang::Hant.plural(n)), [Other, Other]);
     }
 }

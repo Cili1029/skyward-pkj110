@@ -44,6 +44,14 @@ pub struct Fastboot {
     pub link: UsbLink,
 }
 
+/// What the fastboot page shows on the way back to Recovery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FastbootReturn {
+    SwitchingUsb,
+    Preparing,
+    Failed(String),
+}
+
 impl App {
     /// The runtime read whether fastbootd runs and how far a computer has
     /// the port: keep it and show it if it changed.
@@ -55,9 +63,32 @@ impl App {
         }
     }
 
+    /// Show the return on the fastboot page, even if the panel was dark
+    /// when the computer requested it.
+    pub fn begin_fastboot_return(&mut self, now: u64) {
+        if matches!(self.state.fastboot_return, Some(FastbootReturn::SwitchingUsb | FastbootReturn::Preparing)) {
+            return;
+        }
+        self.drag = Drag::Idle;
+        self.chord = None;
+        self.drop_button();
+        self.end_charging();
+        self.wake(now);
+        self.curtain.jump(true);
+        *self.top_mut() = (Screen::Fastboot, 0.0, Focus::Unset);
+        self.settle_page();
+        self.set_fastboot_return(FastbootReturn::SwitchingUsb);
+    }
+
+    pub fn set_fastboot_return(&mut self, stage: FastbootReturn) {
+        self.state.fastboot_return = Some(stage);
+        self.refresh();
+    }
+
     /// Fastboot has stopped and the recovery is up: its pages start again
     /// from the home page, which nothing can go back from to fastboot.
     pub fn enter_recovery(&mut self) {
+        self.state.fastboot_return = None;
         self.go_home();
     }
 }
@@ -137,5 +168,40 @@ mod tests {
         app.touch(Touch::Up, &f, 0);
         assert_eq!(press(&mut app, Key::Power, 0), vec![Effect::Ticks]);
         assert!(!app.display_on(), "with the light put out, power turns the panel off");
+    }
+
+    #[test]
+    fn fastboot_and_recovery_can_start_without_key_focus_when_touch_is_available() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Fastboot, W, H, PPD);
+        app.prefer_touch();
+        assert!(!app.keys);
+        app.frame(&f, &i);
+        press(&mut app, Key::VolumeDown, 0);
+        assert!(app.keys);
+        assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(FASTBOOT_CHOICES[0].1)));
+
+        app.enter_recovery();
+        app.prefer_touch();
+        assert_eq!(app.screen(), Screen::Home);
+        assert!(!app.keys);
+    }
+
+    #[test]
+    fn a_fastboot_return_wakes_the_panel_and_presents_no_actions_until_it_ends() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Fastboot, W, H, PPD);
+        app.sleep(0);
+        app.begin_fastboot_return(1);
+        assert!(app.display_on());
+        assert!(app.frame(&f, &i).hits.is_empty());
+
+        app.set_fastboot_return(FastbootReturn::Preparing);
+        app.begin_fastboot_return(2);
+        assert_eq!(app.state.fastboot_return, Some(FastbootReturn::Preparing));
+        assert!(app.frame(&f, &i).hits.is_empty());
+
+        app.set_fastboot_return(FastbootReturn::Failed("USB timed out".into()));
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::EnterRecovery));
     }
 }

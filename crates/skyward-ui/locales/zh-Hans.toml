@@ -499,6 +499,20 @@ merging = "更新合并"
 merging_note = "合并完成前，暂不刷写 super 中的分区。返回后将继续合并。"
 cant_go_back = "合并后无法回到更新前的系统。"
 
+[app_thaw]
+title = "应用解冻"
+reading = "正在读取停用的应用…"
+unlock_first = "请先解锁内部存储，再返回此页。"
+failed = "操作未完成。"
+none = "没有通过 pm disable 停用的应用。"
+disabled = "已停用的应用"
+previous = "上一页"
+next = "下一页"
+package = "包名"
+note = "为机主启用此应用。"
+swipe = "滑动启用"
+done = "已启用应用，重启系统后可核对。"
+
 [relabel]
 rules_unread = "未能读取系统的 SELinux 规则：{why}"
 what = "按已安装系统的规则，重新设置 data 分区中文件的 SELinux 上下文，应用数据保持不变。"
@@ -674,6 +688,13 @@ enter_lock = "输入锁屏密码"
 enter_lock_of = "输入用户 {user} 的锁屏密码"
 checking = "正在验证"
 to_see_files = "解密后可查看本机文件"
+incorrect_pattern = "锁屏图案不正确。"
+incorrect_pin = "PIN 不正确。"
+incorrect_password = "锁屏密码不正确。"
+retry_later = "请稍后重试。"
+
+[decrypt.retry_after]
+other = "请在 {n} 秒后重试。"
 
 [install]
 current_system = "当前系统"
@@ -1332,6 +1353,9 @@ ask_remove = "删除第二系统及其全部数据？删除后无法恢复。"
 ask_remove_running = "将先切换回主系统，再删除第二系统及其全部数据，删除后无法恢复。"
 
 [fastboot]
+returning = "正在返回 Recovery"
+preparing_partitions = "正在准备分区"
+return_failed = "无法返回 Recovery"
 status = "状态"
 running = "正在运行"
 not_running = "未运行"

@@ -1,7 +1,7 @@
 # Build output, firmware and local diagnostics.
 /target/
 /firmware/
-/官方相关数据/
+/官方相关文件/
 /artifacts/
 /outputs/
 /work/

@@ -5,6 +5,7 @@ use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
 use crate::merge;
+use crate::package_state;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
@@ -20,6 +21,7 @@ use skyward_block::fsck::Fixed;
 use skyward_block::{fstab, mount, probe};
 use skyward_config::{DeviceConfig, Service};
 use skyward_crypto::data::{Closed, Opened};
+use skyward_crypto::weaver;
 use skyward_install::asked::{self, Needs};
 use skyward_install::{Detach, Installer, Options};
 use skyward_sys::bcb::{self, Work, REFORMATS};
@@ -35,9 +37,9 @@ use skyward_sys::sleep::{Sleeper, Slept};
 use skyward_sys::uevent;
 use skyward_systems::Who;
 use skyward_ui::app::{
-    App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
-    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
+    App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FastbootReturn,
+    FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
+    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UnlockFailure, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
@@ -308,6 +310,10 @@ fn untaken(told: &mut skyward_sys::ToldOnce, what: &str, why: Option<&anyhow::Er
 
 /// Read all the phone's details anew into `info`, which keeps what it has
 /// where they cannot be read.
+fn offers_app_thaw(cfg: &DeviceConfig) -> bool {
+    cfg.device.codename == "OP5DD3L1" && package_state::supported_build()
+}
+
 fn read_details(cfg: &DeviceConfig, info: &mut skyward_info::DeviceInfo, told: &mut skyward_sys::ToldOnce) -> Result<()> {
     let read = skyward_info::collect(cfg);
     untaken(told, "the phone's details", read.as_ref().err())?;
@@ -1319,23 +1325,15 @@ impl<'a> Pages<'a> {
             | Work::SystemStopped => start,
         };
         let mut app = App::new(first, w, h, cfg.display.density as f32 / 160.0);
+        app.state.app_thaw_available = offers_app_thaw(cfg);
         app.set_screen_corners(cfg.display.corner_radius as f32);
         // The settings kept from the starts before are back before the first
         // frame, and before file transfer starts with its switch and the time
-        // zone. The pages speak the language chosen then, or else the one the
-        // system named with the work it asks for, or the one the installed
-        // system is built to start in, or else the one they last spoke.
+        // zone. Simplified Chinese is the default until the user chooses
+        // another language in Recovery.
         let kept = settings::read()?;
-        let locale = request.locale.as_deref().or(info.locale.as_deref());
-        let named = locale.map(Lang::for_locale).transpose()?;
-        app.take_settings(kept.settings(), named);
+        app.take_settings(kept.settings());
         let keeper = Keeper::new(&kept);
-        skyward_sys::kmsg(&format!(
-            "the pages speak {:?}, {}, and the locale named is {}",
-            app.state.lang,
-            if app.state.language_chosen { "the language chosen" } else { "with none chosen" },
-            locale.unwrap_or("none")
-        ))?;
         // The clock follows the time zone the installed system was last
         // seen set to, or else the one it is built to start in, until the
         // data partition opens and tells which it is set to now. A phone
@@ -1609,13 +1607,21 @@ impl<'a> Pages<'a> {
     /// stands.
     fn turn(&mut self, sleeper: &Sleeper, uevents: &uevent::Listener) -> Result<()> {
         let now = monotonic_ms();
+        if matches!(self.app.state.fastboot_return, Some(FastbootReturn::SwitchingUsb)) {
+            return self.return_from_fastboot(now);
+        }
         if self.leave_at.is_some_and(|at| now >= at) {
             self.leave_at = None;
             power(self.leave)?;
         }
-        if !self.touch_known && self.started.elapsed() >= TOUCH_WAIT {
-            self.touch_known = true;
-            if !self.inputs.has_panel() {
+        if !self.touch_known {
+            if self.inputs.has_panel() {
+                self.touch_known = true;
+                if self.fastboot {
+                    self.app.prefer_touch();
+                }
+            } else if self.started.elapsed() >= TOUCH_WAIT {
+                self.touch_known = true;
                 skyward_sys::kmsg("no touch panel came up; the pages are worked with the keys")?;
                 self.app.touchscreen_missing();
             }
@@ -2191,6 +2197,7 @@ impl Pages<'_> {
             self.merger = None;
             self.read_at = Instant::now();
             read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
+            self.app.state.app_thaw_available = offers_app_thaw(self.cfg);
             self.app.refresh();
         }
         Ok(())
@@ -2255,6 +2262,22 @@ impl Pages<'_> {
             self.scanned_at = Instant::now();
             wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
         }
+        Ok(())
+    }
+
+    fn app_thaw_idle(&self) -> Result<()> {
+        // Opening the list may finish recovering an interrupted write.
+        ensure!(
+            self.eraser.is_none()
+                && self.installer.is_none()
+                && self.part_worker.is_none()
+                && self.relabeler.is_none()
+                && self.decryptor.is_none()
+                && self.worker.is_none()
+                && self.backuper.is_none()
+                && !self.systems_worker.as_ref().is_some_and(systems::Worker::busy),
+            "another recovery operation is using storage"
+        );
         Ok(())
     }
 
@@ -2405,9 +2428,15 @@ impl Pages<'_> {
                 self.closed = still;
                 show_closed(&mut self.app, &self.closed)?;
             }
-            decrypt::Ended::Unlocked(Err(why)) => {
+            decrypt::Ended::Unlocked(Err(error)) => {
+                let why = format!("{error:#}");
                 skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
-                self.app.unlock_failed(why, now);
+                let failure = match error.downcast_ref::<weaver::Refusal>() {
+                    Some(&weaver::Refusal::IncorrectKey { wait_seconds }) => UnlockFailure::IncorrectCredential { wait_seconds },
+                    Some(&weaver::Refusal::Throttled { wait_seconds }) => UnlockFailure::Throttled { wait_seconds },
+                    None => UnlockFailure::Other(why),
+                };
+                self.app.unlock_failed(failure, now);
             }
         }
         // Screenshots taken while internal storage was closed go into
@@ -2511,6 +2540,7 @@ impl Pages<'_> {
                     skyward_sys::kmsg(&format!("asked on the recovery socket: {asked:?}"))?;
                     answer(asked, self.fastboot)
                 }
+                Incoming::Input(_) if matches!(self.app.state.fastboot_return, Some(FastbootReturn::SwitchingUsb)) => Vec::new(),
                 Incoming::Input(Event::Touch(t, at)) => self.app.touch(t, &self.fonts, at),
                 Incoming::Input(Event::Key(k, true)) => self.app.key(k, now),
                 Incoming::Input(Event::Key(k, false)) => self.app.key_up(k, now),
@@ -2583,6 +2613,25 @@ impl Pages<'_> {
             }
             Effect::Cancel => self.cancel_install(now)?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
+            Effect::ReadAppThaw => {
+                let result = if self.app.state.app_thaw_available && self.app.state.data.storage_open() {
+                    self.app_thaw_idle().and_then(|()| package_state::list()).map_err(|e| format!("{e:#}"))
+                } else {
+                    Err(String::new())
+                };
+                self.app.set_thaw_apps(result);
+            }
+            Effect::AppThaw(package) => {
+                let result = (|| {
+                    ensure!(
+                        self.app.state.app_thaw_available && self.app.state.data.storage_open(),
+                        "internal storage is not open"
+                    );
+                    self.app_thaw_idle()?;
+                    package_state::change(&package)
+                })();
+                self.app.app_thaw_finished(result.map_err(|e| format!("{e:#}")));
+            }
             Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
             Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
             Effect::ReadSystems => self.systems()?.send(systems::Task::Read),
@@ -2739,7 +2788,11 @@ impl Pages<'_> {
                 }
                 self.app.set_mounts(self.mounts());
             }
-            Effect::EnterRecovery => self.enter_recovery()?,
+            Effect::EnterRecovery if self.fastboot => self.app.begin_fastboot_return(now),
+            Effect::EnterRecovery => {
+                skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
+                self.enter_recovery()?;
+            }
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
         Ok(Vec::new())
@@ -3026,17 +3079,46 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Leave fastboot for the recovery's pages. init stops fastbootd as the
-    /// port goes through "none"; then the slot's partitions come up as at
-    /// boot.
+    /// Present each stage before doing its work. The return runs on this
+    /// thread, so another request cannot take the port or mounts midway.
+    fn return_from_fastboot(&mut self, now: u64) -> Result<()> {
+        self.show(now)?;
+        self.surface.settle()?;
+        let result = (|| -> Result<()> {
+            skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT).context("switch USB back to Recovery")?;
+            self.app.set_fastboot_return(FastbootReturn::Preparing);
+            self.show(monotonic_ms())?;
+            self.surface.settle()?;
+            self.enter_recovery().context("prepare the Recovery partitions and services")
+        })();
+        // Discard input that arrived while these pages had no controls.
+        let _ = self.inputs.read()?;
+        if let Err(e) = result {
+            // A second socket request queued during a failed attempt would
+            // start the same work again before the error could be shown.
+            if let Some(c) = &self.control
+                && let Err(e) = c.requests()
+            {
+                eprintln!("drain requests after fastbootd return: {e:#}");
+            }
+            let why = format!("{e:#}");
+            eprintln!("fastbootd return failed: {why}");
+            self.app.set_fastboot_return(FastbootReturn::Failed(why));
+        } else if self.inputs.has_panel() {
+            self.app.prefer_touch();
+        }
+        Ok(())
+    }
+
+    /// Bring up the slot's partitions and services as at boot.
     fn enter_recovery(&mut self) -> Result<()> {
-        skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
         let programs = crate::prepare(self.cfg, slot)?;
         self.programs.clone_from(&self.cfg.services);
         self.programs.extend(programs);
         self.read_at = Instant::now();
         read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
+        self.app.state.app_thaw_available = offers_app_thaw(self.cfg);
         self.fastboot = false;
         self.app.enter_recovery();
         if let Some(w) = self.systems_worker.as_mut() {

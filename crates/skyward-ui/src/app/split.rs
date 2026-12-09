@@ -27,6 +27,8 @@ pub(super) fn sidebar_section(screen: Screen, restore_job: bool) -> Option<Scree
         | Screen::Clash
         | Screen::FileJob
         | Screen::Terminal
+        | Screen::AppThaw
+        | Screen::AppThawConfirm
         | Screen::Relabel
         | Screen::Filesystems
         | Screen::Filesystem

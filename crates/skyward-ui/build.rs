@@ -24,18 +24,6 @@ const LANGUAGES: &[Language] = &[
     language("Hans", "zh-Hans", "Chinese in simplified characters, as mainland China writes it."),
     language("Hant", "zh-Hant", "Chinese in traditional characters, as Taiwan writes it."),
     language("En", "en", "English."),
-    language("Tr", "tr", "Turkish."),
-    language("Ru", "ru", "Russian."),
-    language("Uk", "uk", "Ukrainian."),
-    language("Es", "es", "Spanish, as Spain and Latin America both read it."),
-    language("PtBr", "pt-BR", "Portuguese, as Brazil writes it."),
-    language("Id", "id", "Indonesian."),
-    language("Vi", "vi", "Vietnamese."),
-    language("De", "de", "German."),
-    language("Fr", "fr", "French."),
-    language("It", "it", "Italian."),
-    language("Pl", "pl", "Polish."),
-    language("Ja", "ja", "Japanese."),
 ];
 
 /// The language every other is held to: each has its texts, with the same

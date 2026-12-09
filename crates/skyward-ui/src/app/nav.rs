@@ -130,6 +130,7 @@ impl App {
         // changed what it holds.
         match self.screen() {
             Screen::Restore => fx.push(self.find_backups()),
+            Screen::AppThaw if left == Screen::AppThawConfirm || left == Screen::Decrypt => fx.push(Effect::ReadAppThaw),
             Screen::Filesystem | Screen::Filesystems if left == Screen::PartWork => fx.push(Effect::ReadFilesystems),
             _ => {}
         }
@@ -189,6 +190,14 @@ impl App {
             // Turning the choice down leaves the entry picked, for another
             // folder.
             Screen::Clash => self.state.clash = None,
+            Screen::AppThawConfirm => {
+                self.state.app_thaw_selected = None;
+                self.state.app_thaw_result = None;
+            }
+            Screen::AppThaw => {
+                self.state.app_thaw_list = None;
+                self.state.app_thaw_page = 0;
+            }
             Screen::WlanPassword => {
                 self.state.joining = None;
                 self.state.password.clear();
@@ -326,6 +335,7 @@ impl App {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
+            Screen::AppThaw => vec![Effect::ReadAppThaw],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
             Screen::Systems => vec![Effect::ReadSystems],
             Screen::Restore => vec![self.find_backups()],

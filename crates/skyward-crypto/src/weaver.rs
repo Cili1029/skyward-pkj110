@@ -28,6 +28,30 @@ const READ_THROTTLE: i32 = 3;
 const STATUS_INCORRECT_KEY: i32 = 2;
 const STATUS_THROTTLE: i32 = 3;
 
+/// A credential refusal, distinct from a failure to read the slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    IncorrectKey { wait_seconds: Option<u64> },
+    Throttled { wait_seconds: Option<u64> },
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::IncorrectKey { wait_seconds: None } => f.write_str("the secure element does not recognise that credential"),
+            Self::IncorrectKey { wait_seconds: Some(seconds) } => {
+                write!(f, "the secure element does not recognise that credential, and holds off further tries for another {seconds} seconds")
+            }
+            Self::Throttled { wait_seconds: None } => f.write_str("the secure element is holding off further tries"),
+            Self::Throttled { wait_seconds: Some(seconds) } => {
+                write!(f, "the secure element is holding off further tries for another {seconds} seconds")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 /// What the weaver says of itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
@@ -69,8 +93,8 @@ fn ask_value(slot: u32, key: &[u8]) -> Parcel {
 fn value(read: &mut Reader) -> Result<Vec<u8>> {
     if let Err(e) = status::ok(read) {
         return Err(match status::refused_with(&e) {
-            Some(STATUS_INCORRECT_KEY) => e.context("the secure element does not recognise that credential"),
-            Some(STATUS_THROTTLE) => e.context("the secure element is holding off further tries"),
+            Some(STATUS_INCORRECT_KEY) => e.context(Refusal::IncorrectKey { wait_seconds: None }),
+            Some(STATUS_THROTTLE) => e.context(Refusal::Throttled { wait_seconds: None }),
             _ => e.context("read the slot of the weaver"),
         });
     }
@@ -84,14 +108,11 @@ fn value(read: &mut Reader) -> Result<Vec<u8>> {
         false => READ_OK,
     };
     read.go(end)?;
-    let seconds = (wait.max(0) as u64).div_ceil(1000);
+    let wait_seconds = (wait > 0).then(|| (wait as u64).div_ceil(1000));
     match said {
         READ_OK => Ok(value),
-        READ_THROTTLE => bail!("the secure element is holding off further tries for another {seconds} seconds"),
-        READ_INCORRECT_KEY if wait > 0 => {
-            bail!("the secure element does not recognise that credential, and holds off further tries for another {seconds} seconds")
-        }
-        READ_INCORRECT_KEY => bail!("the secure element does not recognise that credential"),
+        READ_THROTTLE => Err(Refusal::Throttled { wait_seconds }.into()),
+        READ_INCORRECT_KEY => Err(Refusal::IncorrectKey { wait_seconds }.into()),
         _ => bail!("the weaver failed to read the slot"),
     }
 }
@@ -198,36 +219,36 @@ mod tests {
             p.blob(&[]);
             p.i32(READ_INCORRECT_KEY);
         });
-        assert_eq!(value(&mut Reader::new(&wrong)).unwrap_err().to_string(), "the secure element does not recognise that credential");
+        let wrong = value(&mut Reader::new(&wrong)).unwrap_err();
+        assert_eq!(wrong.downcast_ref(), Some(&Refusal::IncorrectKey { wait_seconds: None }));
         let wrong_and_wait = answered(|p| {
             p.i64(29_001);
             p.blob(&[]);
             p.i32(READ_INCORRECT_KEY);
         });
-        assert!(value(&mut Reader::new(&wrong_and_wait)).unwrap_err().to_string().ends_with("for another 30 seconds"));
+        let wrong_and_wait = value(&mut Reader::new(&wrong_and_wait)).unwrap_err();
+        assert_eq!(wrong_and_wait.downcast_ref(), Some(&Refusal::IncorrectKey { wait_seconds: Some(30) }));
         let waiting = answered(|p| {
             p.i64(5_000);
             p.blob(&[]);
             p.i32(READ_THROTTLE);
         });
-        assert_eq!(
-            value(&mut Reader::new(&waiting)).unwrap_err().to_string(),
-            "the secure element is holding off further tries for another 5 seconds"
-        );
+        let waiting = value(&mut Reader::new(&waiting)).unwrap_err();
+        assert_eq!(waiting.downcast_ref(), Some(&Refusal::Throttled { wait_seconds: Some(5) }));
         let failed = answered(|p| {
             p.i64(0);
             p.blob(&[]);
             p.i32(1);
         });
-        assert!(value(&mut Reader::new(&failed)).is_err());
+        assert!(!value(&mut Reader::new(&failed)).unwrap_err().is::<Refusal>());
     }
 
     #[test]
     fn the_first_versions_refusals_are_its_own_errors() {
         let wrong = value(&mut Reader::new(&refused(STATUS_INCORRECT_KEY))).unwrap_err();
         assert_eq!(status::refused_with(&wrong), Some(STATUS_INCORRECT_KEY));
-        assert!(format!("{wrong:#}").starts_with("the secure element does not recognise that credential"));
+        assert_eq!(wrong.downcast_ref(), Some(&Refusal::IncorrectKey { wait_seconds: None }));
         let waiting = value(&mut Reader::new(&refused(STATUS_THROTTLE))).unwrap_err();
-        assert!(format!("{waiting:#}").starts_with("the secure element is holding off further tries"));
+        assert_eq!(waiting.downcast_ref(), Some(&Refusal::Throttled { wait_seconds: None }));
     }
 }

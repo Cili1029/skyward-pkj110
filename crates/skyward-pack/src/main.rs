@@ -155,6 +155,9 @@ fn main() -> Result<()> {
                 patch_pkj110_init(&mut rd)?;
             }
             rd.replace(paths::RECOVERY, read(&binary)?)?;
+            if pkj110_ui {
+                rd.link("system/bin/skyward", "recovery")?;
+            }
             rd.add(paths::SYSTEM_INIT, 0o755, read(&system_init)?)?;
             rd.add(paths::CONFIG, 0o644, read(&config)?)?;
             rd.add(paths::FONT, 0o644, read(&font)?)?;

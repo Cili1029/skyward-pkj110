@@ -7,6 +7,18 @@ impl App {
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
         let l = self.state.lang;
         match action {
+            Action::AppThawPage(page) => {
+                self.state.app_thaw_page = page;
+                self.top_mut().1 = 0.0;
+                self.refresh();
+            }
+            Action::PickAppThaw(index) => {
+                if let Some(name) = self.state.app_thaw_list.as_ref().and_then(|list| list.as_ref().ok()).and_then(|list| list.get(index)) {
+                    self.state.app_thaw_selected = Some(name.clone());
+                    self.state.app_thaw_result = None;
+                    self.open(Screen::AppThawConfirm);
+                }
+            }
             Action::Open(s) => {
                 if s == Screen::Search && self.screen() == Screen::Home && !self.split_active() {
                     // The bar moves up from where it stands unfolded: a
@@ -793,6 +805,12 @@ impl App {
                 }
             }
             Confirm::DeleteEntry => fx.push(Effect::Delete(self.entry_path())),
+            Confirm::AppThaw => {
+                if self.screen() == Screen::AppThawConfirm && self.state.app_thaw_result.is_none()
+                    && let Some(package) = &self.state.app_thaw_selected {
+                    fx.push(Effect::AppThaw(package.clone()));
+                }
+            }
             // The partition has to be open; whether its users have unlocked
             // their own files makes no difference.
             Confirm::Relabel => match self.state.data {

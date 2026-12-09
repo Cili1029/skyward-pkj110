@@ -580,6 +580,20 @@ merging = "Merging"
 merging_note = "Partitions in super aren't flashed until it merges. Merging goes on after going back."
 cant_go_back = "Once merged, the system from before the update can't come back."
 
+[app_thaw]
+title = "App thaw"
+reading = "Reading disabled apps…"
+unlock_first = "Unlock internal storage, then return here."
+failed = "Could not complete the operation."
+none = "No apps disabled with pm disable."
+disabled = "Disabled apps"
+previous = "Previous page"
+next = "Next page"
+package = "Package"
+note = "Enable this app for the device owner."
+swipe = "Swipe to enable"
+done = "App enabled. Restart Android to verify."
+
 [relabel]
 rules_unread = "Couldn't read the system's SELinux rules: {why}"
 what = "Gives the files in the data partition the SELinux contexts the installed system's rules give them. App data stays as it is."
@@ -768,6 +782,14 @@ enter_lock = "Enter the screen lock"
 enter_lock_of = "Enter user {user}'s screen lock"
 checking = "Checking"
 to_see_files = "Decrypt to see the phone's files"
+incorrect_pattern = "Incorrect screen lock pattern."
+incorrect_pin = "Incorrect PIN."
+incorrect_password = "Incorrect screen lock password."
+retry_later = "Try again later."
+
+[decrypt.retry_after]
+one = "Try again in {n} second."
+other = "Try again in {n} seconds."
 
 # The install page: the system on the phone now, and where a package can
 # come from.
@@ -1500,6 +1522,9 @@ ask_remove_running = "The phone goes back to the main system first, then the sec
 
 # The phone's own fastbootd serving the computer.
 [fastboot]
+returning = "Returning to Recovery"
+preparing_partitions = "Preparing partitions"
+return_failed = "Couldn't return to Recovery"
 status = "Status"
 running = "Running"
 not_running = "Not running"

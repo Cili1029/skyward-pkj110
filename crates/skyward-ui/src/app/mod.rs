@@ -126,6 +126,8 @@ pub enum Screen {
     /// system's rules give them: what it does and a swipe to start, then
     /// how far it has come and how it ended.
     Relabel,
+    AppThaw,
+    AppThawConfirm,
     /// The partitions whose filesystems can be repaired or made afresh as
     /// another.
     Filesystems,
@@ -219,6 +221,7 @@ pub enum Confirm {
     /// Give the data partition's files the SELinux labels the installed
     /// system's rules give them.
     Relabel,
+    AppThaw,
     /// Do to the partition the filesystem page shows what it chose.
     Filesystem,
     /// Switch to the system picked on the systems page, and restart into
@@ -233,6 +236,8 @@ pub enum Confirm {
 /// What a control does when touched.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
+    PickAppThaw(usize),
+    AppThawPage(usize),
     Open(Screen),
     /// Leave the decrypt page for the page it was opened from; the page
     /// the recovery started on, for the home page without keeping it
@@ -420,6 +425,8 @@ pub enum Shot {
 /// Work the runtime carries out on the UI's behalf.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
+    ReadAppThaw,
+    AppThaw(String),
     Reboot(Target),
     /// A short tap of the vibration motor.
     Haptic,
@@ -594,6 +601,47 @@ pub enum Effect {
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,
+}
+
+pub(crate) const APPS_PER_PAGE: usize = 8;
+
+impl App {
+    pub fn set_thaw_apps(&mut self, list: Result<Vec<String>, String>) {
+        if let Ok(apps) = &list {
+            self.state.app_thaw_page = self.state.app_thaw_page.min(apps.len().saturating_sub(1) / APPS_PER_PAGE);
+        }
+        self.state.app_thaw_list = Some(list);
+        self.refresh();
+    }
+
+    pub fn app_thaw_finished(&mut self, result: Result<(), String>) {
+        self.state.app_thaw_result = Some(result);
+        self.refresh();
+    }
+}
+
+#[cfg(test)]
+mod app_thaw_tests {
+    use super::{testing::*, *};
+
+    #[test]
+    fn thaw_requires_a_swipe_for_the_selected_package() {
+        let (fonts, info) = (fonts(), info());
+        let mut app = App::new(Screen::Advanced, W, H, PPD);
+        app.state.app_thaw_available = true;
+        assert_eq!(tap(&mut app, &fonts, &info, Action::Open(Screen::AppThaw)), vec![Effect::ReadAppThaw]);
+        app.set_thaw_apps(Ok(vec!["example.test.app".into()]));
+        assert!(tap(&mut app, &fonts, &info, Action::PickAppThaw(0)).is_empty());
+        assert_eq!(app.screen(), Screen::AppThawConfirm);
+        assert_eq!(
+            swipe(&mut app, &fonts, &info, Confirm::AppThaw),
+            vec![Effect::AppThaw("example.test.app".into())]
+        );
+        app.app_thaw_finished(Ok(()));
+        assert_eq!(app.key(Key::Back, 3000), vec![Effect::ReadAppThaw]);
+        app.set_thaw_apps(Ok(vec![]));
+        assert_eq!(app.screen(), Screen::AppThaw);
+    }
 }
 
 enum Drag {
@@ -1620,17 +1668,10 @@ impl App {
         Settings::of(&self.state)
     }
 
-    /// Take the settings `kept` from the starts before, and speak the
-    /// language chosen then, or else the one the system `named`, or else
-    /// the one the pages last spoke.
-    pub fn take_settings(&mut self, kept: Option<&Settings>, named: Option<Lang>) {
+    /// Restore the settings and any supported language the user chose.
+    pub fn take_settings(&mut self, kept: Option<&Settings>) {
         if let Some(kept) = kept {
             kept.apply(&mut self.state);
-        }
-        if !self.state.language_chosen
-            && let Some(lang) = named.or(kept.and_then(Settings::spoken))
-        {
-            self.state.lang = lang;
         }
         self.refresh();
     }

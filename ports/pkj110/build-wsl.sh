@@ -9,7 +9,7 @@ if [[ $# -gt 1 ]]; then
 fi
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-stock="$root/../官方相关数据/recovery.img"
+stock="$root/../官方相关文件/recovery.img"
 output="$root/target/PKJ110-622-Skyward-source-ui.img"
 if [[ $# -eq 1 ]]; then
     output="$(realpath -m -- "$1")"

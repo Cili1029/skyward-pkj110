@@ -59,6 +59,8 @@ pub enum Icon {
     /// A shield with a tick, as the stock Settings' security status shows
     /// it.
     Shield,
+    /// A six-point snowflake for the app thaw tool.
+    Snowflake,
     /// The WLAN's fan, as the stock Settings' WLAN shows it.
     Wlan,
     /// A battery, as the stock Settings' battery shows it.
@@ -196,6 +198,14 @@ const GEAR: &[Part] = &[
 ];
 
 const POWER: &[Part] = &[add(Shape::Line("M10.14,9.48A6.9,6.9 0 1 0 17.86,9.48", 2.4)), add(Shape::Line("M14,5.9V13", 2.4))];
+
+const SNOWFLAKE: &[Part] = &[add(Shape::Line(
+    "M14,5.2V22.8M6.38,9.6L21.62,18.4M6.38,18.4L21.62,9.6\
+     M10.9,6.2L14,9.3L17.1,6.2M10.9,21.8L14,18.7L17.1,21.8\
+     M5.7,12.78L9.93,11.65L8.8,7.42M22.3,15.22L18.07,16.35L19.2,20.58\
+     M5.7,15.22L9.93,16.35L8.8,20.58M22.3,12.78L18.07,11.65L19.2,7.42",
+    1.8,
+))];
 
 const GLOBE: &[Part] = &[add(Shape::Fill(
     "M14,5.168C18.877,5.168 22.83,9.122 22.83,14C22.83,18.878 18.877,22.832 14,22.832C9.123,22.832 5.17,18.878 5.17,14\
@@ -368,6 +378,7 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Folder => (FOLDER, FOLDER_SCALE),
         Icon::Log => (LOG, 1.0),
         Icon::Shield => (SHIELD, 1.0),
+        Icon::Snowflake => (SNOWFLAKE, 1.0),
         Icon::Wlan => (WLAN, 1.0),
         Icon::Battery => (BATTERY, 1.0),
         Icon::Systems => (SYSTEMS, 1.0),
@@ -500,7 +511,7 @@ fn path(d: &str) -> tiny_skia::Path {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 22] = [
+    const ALL: [Icon; 23] = [
         Icon::Install,
         Icon::Backup,
         Icon::Restore,
@@ -520,6 +531,7 @@ mod tests {
         Icon::Folder,
         Icon::Log,
         Icon::Shield,
+        Icon::Snowflake,
         Icon::Wlan,
         Icon::Battery,
         Icon::Systems,

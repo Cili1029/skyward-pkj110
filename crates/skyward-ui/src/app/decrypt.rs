@@ -22,6 +22,13 @@ pub enum Keys {
     Letters,
 }
 
+/// Why a user's files did not open after checking their screen lock.
+pub enum UnlockFailure {
+    IncorrectCredential { wait_seconds: Option<u64> },
+    Throttled { wait_seconds: Option<u64> },
+    Other(String),
+}
+
 /// Where the data partition stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Data {
@@ -77,10 +84,30 @@ impl App {
 
     /// What the user entered did not open their own files: the page asks
     /// again and says why.
-    pub fn unlock_failed(&mut self, why: String, now: u64) {
+    pub fn unlock_failed(&mut self, failure: UnlockFailure, now: u64) {
         if let Data::Locked { checking, .. } = &mut self.state.data {
             *checking = false;
         }
+        let lang = self.state.lang;
+        let retry = |wait_seconds| match wait_seconds {
+            Some(seconds) => texts::decrypt::retry_after(lang, seconds),
+            None => lang.pick(texts::decrypt::RETRY_LATER).to_owned(),
+        };
+        let why = match failure {
+            UnlockFailure::IncorrectCredential { wait_seconds } => {
+                let incorrect = lang.pick(match self.state.data {
+                    Data::Locked { keys: Keys::Pattern, .. } => texts::decrypt::INCORRECT_PATTERN,
+                    Data::Locked { keys: Keys::Digits, .. } => texts::decrypt::INCORRECT_PIN,
+                    _ => texts::decrypt::INCORRECT_PASSWORD,
+                });
+                match wait_seconds {
+                    Some(_) => format!("{incorrect} {}", retry(wait_seconds)),
+                    None => incorrect.to_owned(),
+                }
+            }
+            UnlockFailure::Throttled { wait_seconds } => retry(wait_seconds),
+            UnlockFailure::Other(why) => why,
+        };
         self.refresh();
         self.report(&why, now);
     }
@@ -201,11 +228,28 @@ mod tests {
         assert_eq!(app.state.code, "", "what was typed is gone once it is sent");
         assert_eq!(app.state.data, Data::Locked { user: 0, keys: Keys::Digits, checking: true });
         assert!(!keys_shown(&mut app, &f, &i), "nothing more is taken while it is checked");
-        app.unlock_failed("the secure world does not recognise that credential".into(), 0);
+        app.unlock_failed(UnlockFailure::IncorrectCredential { wait_seconds: None }, 0);
         assert!(keys_shown(&mut app, &f, &i), "turned down, it is asked for again");
         assert_eq!(app.deadline(0), Some(TOAST_MS), "with why");
+        assert_eq!(app.toast.as_ref().unwrap().0, "PIN 不正确。");
         app.data_waiting(None);
         assert_eq!(app.state.data, Data::Open);
+    }
+
+    #[test]
+    fn unlock_feedback_uses_the_current_language_and_keeps_service_errors() {
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        app.data_waiting(Some((0, Keys::Pattern)));
+        app.state.lang = Lang::Hant;
+        app.unlock_failed(UnlockFailure::IncorrectCredential { wait_seconds: Some(30) }, 0);
+        assert_eq!(app.toast.as_ref().unwrap().0, "螢幕鎖定圖案不正確。 請在 30 秒後重試。");
+        app.state.lang = Lang::En;
+        app.unlock_failed(UnlockFailure::Throttled { wait_seconds: Some(1) }, 0);
+        assert_eq!(app.toast.as_ref().unwrap().0, "Try again in 1 second.");
+        app.unlock_failed(UnlockFailure::Throttled { wait_seconds: None }, 0);
+        assert_eq!(app.toast.as_ref().unwrap().0, "Try again later.");
+        app.unlock_failed(UnlockFailure::Other("KeyMint is not running".into()), 0);
+        assert_eq!(app.toast.as_ref().unwrap().0, "KeyMint is not running");
     }
 
     #[test]

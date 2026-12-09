@@ -29,13 +29,9 @@ const LOG_PLACES: [&str; 2] = ["temporary", "storage"];
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// The language chosen on the language page, as a locale; none while
-    /// the pages speak the one the system names.
+    /// The language chosen on the language page, as a locale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// The language the pages last spoke, as a locale, for a start that
-    /// names none, as fastboot's does.
-    pub spoken: Option<String>,
     pub dark: bool,
     /// The brightness slider's place, from 0 at its left end to 1.
     pub brightness: f32,
@@ -124,7 +120,6 @@ impl Settings {
     pub fn of(state: &State) -> Settings {
         Settings {
             language: state.language_chosen.then(|| state.lang.tag().to_string()),
-            spoken: Some(state.lang.tag().to_string()),
             dark: state.dark,
             brightness: state.brightness,
             screen_off: SCREEN_OFF[state.screen_off].map_or(0, |ms| ms / 1000),
@@ -162,11 +157,6 @@ impl Settings {
     /// The language chosen on the language page.
     pub fn chosen(&self) -> Option<Lang> {
         self.language.as_deref().and_then(|tag| Lang::for_locale(tag).ok())
-    }
-
-    /// The language the pages last spoke.
-    pub fn spoken(&self) -> Option<Lang> {
-        self.spoken.as_deref().and_then(|tag| Lang::for_locale(tag).ok())
     }
 
     /// Put the settings into `state`, each that is one the pages can show:
@@ -359,7 +349,6 @@ mod tests {
         assert_eq!(json["system_time_zone"], "Europe/Rome", "by the name the system gives it");
         assert_eq!(json["backup"]["parts"], serde_json::json!(["boot", "modem"]));
         assert_eq!(json["logs"]["to"], "temporary");
-        assert_eq!(json["spoken"], "zh-Hans");
         assert!(json.get("language").is_none(), "no language is chosen until one is");
         let never = Settings::of(&State { screen_off: SCREEN_OFF.len() - 1, ..State::default() });
         assert_eq!(never.screen_off, 0, "a screen that stays on");

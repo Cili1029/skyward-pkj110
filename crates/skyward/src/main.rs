@@ -21,6 +21,8 @@ mod input;
 mod keys;
 #[cfg(target_os = "android")]
 mod merge;
+#[cfg(any(target_os = "android", test))]
+mod package_state;
 #[cfg(target_os = "android")]
 mod partwork;
 #[cfg(target_os = "android")]
@@ -205,6 +207,13 @@ enum Cmd {
         #[arg(long, conflicts_with = "credential")]
         close: bool,
     },
+    /// Inspect the owner's disabled apps on PKJ110. With a package name,
+    /// preview enabling a package disabled by Android's `pm disable`.
+    #[cfg(target_os = "android")]
+    AppThaw {
+        /// Package name to preview. Omit it to list disabled packages.
+        package: Option<String>,
+    },
     /// Drive the panel and touchscreen with the recovery UI.
     #[cfg(target_os = "android")]
     Ui {
@@ -275,6 +284,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Identify { file } => identify(&file),
+        #[cfg(target_os = "android")]
+        Cmd::AppThaw { package } => package_state::inspect_owner(package.as_deref()),
         Cmd::Mount => {
             let mounts = skyward_vab::mount_partitions(booted_slot()?)?;
             for d in &mounts.damaged {

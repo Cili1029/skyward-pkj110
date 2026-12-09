@@ -29,11 +29,7 @@ impl App {
         // held down was doing comes to nothing, and a page sliding comes to
         // rest.
         if matches!(ev, Touch::Down(..)) {
-            if self.keys {
-                self.keys = false;
-                self.adjusting = false;
-                self.dirty = true;
-            }
+            self.prefer_touch();
             self.drop_button();
             self.end_turn();
         }
@@ -342,6 +338,15 @@ impl App {
     pub fn touchscreen_missing(&mut self) {
         self.keys = true;
         self.dirty = true;
+    }
+
+    /// Start using touch without highlighting a hardware-key choice.
+    pub fn prefer_touch(&mut self) {
+        if self.keys {
+            self.keys = false;
+            self.adjusting = false;
+            self.dirty = true;
+        }
     }
 
     /// A button went down. With the keys working the page, the volume keys
