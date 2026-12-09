@@ -243,12 +243,11 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         left -= gap + w;
     }
     if let Some(tenths) = bar.temp {
-        speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
+        temperature(c, t, f, tenths, left - gap, cy, ink);
     }
 }
 
-/// Room between the marks on the bar's right, as the stock bar leaves it
-/// after its network speed and before its battery, in dp.
+/// Spacing between status marks, in dp.
 const MARK_GAP_DP: f32 = 4.33;
 
 /// The stock status bar icons' corners, which ease into their sides: from
@@ -318,7 +317,7 @@ fn badge(t: &Theme, f: &Fonts, letter: &str, right: f32, cy: f32, ink: Rgba) -> 
     let side = m.dp(BADGE_DP);
     // The size whose capitals stand that tall, from a size large enough to
     // measure them to a hundredth.
-    let px = m.dp(BADGE_CAP_DP) * 100.0 / f.speed.cap(100.0);
+    let px = m.dp(BADGE_CAP_DP) * 100.0 / f.status_detail.cap(100.0);
     let (ox, oy) = ((right - side - 1.0).floor(), (cy - side / 2.0 - 1.0).floor());
     let n = ((right - ox + 1.0).ceil() as u32).max((cy + side / 2.0 - oy + 1.0).ceil() as u32);
     let (x, top) = (right - side - ox, cy - side / 2.0 - oy);
@@ -327,8 +326,8 @@ fn badge(t: &Theme, f: &Fonts, letter: &str, right: f32, cy: f32, ink: Rgba) -> 
     shape.fill_convex(&smooth_rect(x, top, side, side, m.dp(BADGE_BEND_DP)), white);
     // The letter centred in the badge by its ink.
     let mut cut = Canvas::new(n, n);
-    let (l, r) = f.speed.ink_span(letter, px);
-    cut.text(&f.speed, letter, x + side / 2.0 - (l + r) / 2.0, top + (side + m.dp(BADGE_CAP_DP)) / 2.0, px, white, None);
+    let (l, r) = f.status_detail.ink_span(letter, px);
+    cut.text(&f.status_detail, letter, x + side / 2.0 - (l + r) / 2.0, top + (side + m.dp(BADGE_CAP_DP)) / 2.0, px, white, None);
     (knock_out(&shape, &cut, ink), ox as i32, oy as i32, side)
 }
 
@@ -378,28 +377,24 @@ fn lock_mark(t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> (Canvas, 
     (knock_out(&shape, &hole, ink), ox as i32, oy as i32, w)
 }
 
-// How fast data goes, as the stock status bar writes it, in dp: the size
-// of its figures and of their unit, and their baselines from the bar's
-// middle.
-const SPEED_PX_DP: f32 = 6.9;
-const SPEED_UNIT_PX_DP: f32 = 6.23;
-const SPEED_BASES_DP: (f32, f32) = (-2.03, 5.97);
+const TEMP_PX_DP: f32 = 6.9;
+const TEMP_UNIT_PX_DP: f32 = 6.23;
+const TEMP_BASES_DP: (f32, f32) = (-2.03, 5.97);
 
-/// Figures over their unit, as the stock bar tells how fast data goes: the
-/// two lines centred on one another and ending at `right`. Returns where
-/// they start.
-#[allow(clippy::too_many_arguments)]
-fn speed(c: &mut Canvas, t: &Theme, f: &Fonts, figures: &str, unit: &str, right: f32, cy: f32, ink: Rgba) -> f32 {
+/// Draw the battery temperature above its unit, aligned with the other status marks.
+fn temperature(c: &mut Canvas, t: &Theme, f: &Fonts, tenths: i32, right: f32, cy: f32, ink: Rgba) {
+    let figures = fmt::degrees(tenths);
+    let unit = "°C";
+
     let m = &t.m;
-    let (px, unit_px) = (m.dp(SPEED_PX_DP), m.dp(SPEED_UNIT_PX_DP));
+    let (px, unit_px) = (m.dp(TEMP_PX_DP), m.dp(TEMP_UNIT_PX_DP));
     // Each line placed by its ink, the room between marks being the room
     // between their ink.
-    let (a, b) = (f.speed.ink_span(figures, px), f.speed.ink_span(unit, unit_px));
+    let (a, b) = (f.status_detail.ink_span(&figures, px), f.status_detail.ink_span(unit, unit_px));
     let wide = (a.1 - a.0).max(b.1 - b.0);
     let mid = right - wide / 2.0;
-    c.text(&f.speed, figures, mid - (a.0 + a.1) / 2.0, cy + m.dp(SPEED_BASES_DP.0), px, ink, None);
-    c.text(&f.speed, unit, mid - (b.0 + b.1) / 2.0, cy + m.dp(SPEED_BASES_DP.1), unit_px, ink, None);
-    right - wide
+    c.text(&f.status_detail, &figures, mid - (a.0 + a.1) / 2.0, cy + m.dp(TEMP_BASES_DP.0), px, ink, None);
+    c.text(&f.status_detail, unit, mid - (b.0 + b.1) / 2.0, cy + m.dp(TEMP_BASES_DP.1), unit_px, ink, None);
 }
 
 /// The stock bar's box for the bolt, as wide as the bolt's drawing and as
@@ -2521,9 +2516,6 @@ mod tests {
 
     #[test]
     fn the_marks_stand_in_the_stock_order_and_spacing_left_of_the_battery() {
-        // On the 17 Ultra's bar, three pixels a dp, the stock network speed
-        // stands 13 pixels short of the next mark, and so does each mark of
-        // its own the next.
         let t = Theme::dark(1200, 2608, 3.0);
         let f = crate::font::bundled();
         let mut c = Canvas::filled(1200, 160, t.pal.bg);
@@ -2846,15 +2838,15 @@ mod tests {
         let f = crate::font::bundled();
         let mut c = Canvas::filled(1200, 2608, t.pal.bg);
         let px = t.m.row_title_px;
-        assert_eq!(c.fitting(&f.heading, "Join", px, 300.0), px, "a word that fits keeps its size");
-        let smaller = c.fitting(&f.heading, "Подключиться к этой сети", px, 300.0);
-        assert!(smaller < px && (c.text_width(&f.heading, "Подключиться к этой сети", smaller) - 300.0).abs() < 1.0, "{smaller}");
+        assert_eq!(c.fitting(&f.heading, "Done", px, 300.0), px, "a word that fits keeps its size");
+        let smaller = c.fitting(&f.heading, "Сохранить изменения файла", px, 300.0);
+        assert!(smaller < px && (c.text_width(&f.heading, "Сохранить изменения файла", smaller) - 300.0).abs() < 1.0, "{smaller}");
         // The return key takes room from the space bar for a long word.
         let enter = |keys: &[(Rect, Cap)]| keys.iter().find(|(_, cap)| *cap == Cap::Enter).unwrap().0;
         let space = |keys: &[(Rect, Cap)]| keys.iter().find(|(_, cap)| *cap == Cap::Space).unwrap().0;
         let top = 2608.0 - keyboard_height(&t);
-        let plain = keyboard(&mut c, &t, &f, Lang::En, top, Layer::Letters, None, "Join");
-        let wide = keyboard(&mut c, &t, &f, Lang::En, top, Layer::Letters, None, "Connect to network");
+        let plain = keyboard(&mut c, &t, &f, Lang::En, top, Layer::Letters, None, "Done");
+        let wide = keyboard(&mut c, &t, &f, Lang::En, top, Layer::Letters, None, "Rename this file");
         assert!(enter(&wide).w > enter(&plain).w && space(&wide).w < space(&plain).w);
         assert_eq!(enter(&wide).x + enter(&wide).w, enter(&plain).x + enter(&plain).w, "from the same right end");
         assert!(space(&wide).w > enter(&wide).w, "and the space bar stays the widest key");

@@ -17,6 +17,9 @@
 | fastbootd | 已实测进入、只读查询和返回 Recovery。进入 Fastboot 时「重启到系统」和返回 Recovery 后首页搜索框的浅蓝色高亮均已修复并实测 |
 | 应用解冻 | 已实测恢复 Hail「Root 停用」的应用，重启系统后可正常打开。已核对临时备份无残留 |
 | 原厂 OTA | `.622` 本地安装确认页已通过实测。完整安装仍待验收 |
+| 系统更新状态 | `v0.1.2-rc.1` 已实测可查看 A/B 快照状态。实际合并待单独验收 |
+
+`v0.1.2-rc.1` 实机确认「关于」显示候选版本号，设置中没有在线更新入口。MTP 双向传输、sideload 进入和退出均复测通过。
 
 本移植版已移除 Recovery 内的 Wi‑Fi、系统在线更新和 Skyward 自更新。「高级 → 系统更新状态」显示本机系统版本和 A/B 快照状态，并在有待合并快照时提供合并操作。完整备份与还原、双系统和跨固件版本兼容性仍待实机验证。每次重新进入 Recovery 后，如需访问受凭据保护的数据，需要再次解锁。
 
@@ -33,13 +36,13 @@
 ```bash
 bash ports/pkj110/build.sh \
   '/path/to/stock-recovery.img' \
-  target/PKJ110-622-Skyward-test2.img
+  target/PKJ110-622-Skyward-v0.1.2-rc.2.img
 ```
 
 `stock-recovery.img` 取自 `PKJ110_15.0.1.622.zip`。构建脚本校验底包，产物应为 `104857600` 字节，并打印 SHA-256。已有 WSL Ubuntu 环境时，也可从源码根目录运行下面的命令。脚本会安装所需工具，并从仓库旁的 `官方相关文件/recovery.img` 读取底包。
 
 ```bash
-bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-test2.img
+bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-v0.1.2-rc.2.img
 ```
 
 工作区可以整目录移动。保留源码目录和同级 `官方相关文件/recovery.img` 的位置关系，进入新路径下的源码目录后运行相同的构建命令。
@@ -50,6 +53,7 @@ bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-test2.img
 
 | 镜像 | SHA-256 |
 | --- | --- |
+| 已通过本轮实机回归的 `PKJ110-622-Skyward-v0.1.2-rc.1.img` | `c61f0270c775c97e43d54c111c9c87d4fbf6dd96f9d3196a995b039683ce1780` |
 | `.622` 原厂 `recovery.img` | `0e7a70cc6c1c0c8ef63763a2b9efd818cb4b4258ba329503bd7d7d212ee69108` |
 | 已实测的 `PKJ110-622-Skyward-app-thaw-auto-rollback-test1.img` | `982d61abcfab11b13fcb96233e8c0089d03b41a955905483684a91728152d2ca` |
 | 已实测的 `PKJ110-622-Skyward-decrypt-feedback-test1.img` | `d5a89beab4aea131a54f492045eec0295a587bb0075f5a61e8eda552eb2620ad` |
@@ -57,7 +61,7 @@ bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-test2.img
 
 ## 原厂 OTA 验收
 
-在「安装 → 从内部存储安装」选择 `PKJ110_15.0.1.622.zip`。当前源码优先显示包内公开版本 `PKJ110_15.0.1.622(CN01)`，下方列出构建号 `V.1382233_c65d20_bca618`。缺少公开版本时显示构建号。该包的元数据未要求清除数据。
+在「安装 → 从内部存储安装」选择 `PKJ110_15.0.1.622.zip`。`v0.1.2-rc.1` 实机确认该页显示包内公开版本 `PKJ110_15.0.1.622(CN01)`，下方列出构建号 `V.1382233_c65d20_bca618`。缺少公开版本时显示构建号。该包的元数据未要求清除数据。
 
 实际写入、切换槽位、重启进入系统和检查数据保留情况待单独验收。普通 `adb sideload` 可能在检查通过后直接写入，复测确认页请走本地安装。
 

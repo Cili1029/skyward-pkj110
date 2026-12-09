@@ -3,8 +3,7 @@
 //! whose details are cut out of filled shapes. Each is an outline in the
 //! stock icons' 28-unit box, written as SVG path data. Where the stock
 //! Settings has an icon for the same thing, its glyph is the stock one;
-//! the rest are drawn here in their manner, their lines as heavy as the
-//! stock WLAN arcs and round at their ends.
+//! the rest are drawn here in their manner, with matching stroke weights and rounded ends.
 
 use crate::canvas::Canvas;
 use crate::color::Rgba;
