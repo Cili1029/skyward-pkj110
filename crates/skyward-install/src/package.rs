@@ -45,9 +45,13 @@ pub struct Update {
 }
 
 impl Update {
-    /// The version the package installs, as its build names it.
+    /// ColorOS supplies a user-facing release name alongside Android's build number.
     pub fn version(&self) -> Option<&str> {
-        self.metadata.get("post-build-incremental")
+        self.metadata.get("version_name_show").or_else(|| self.metadata.get("post-build-incremental"))
+    }
+
+    pub fn build_detail(&self) -> Option<&str> {
+        self.metadata.get("post-build-incremental").filter(|&build| Some(build) != self.version())
     }
 
     /// Whether the system it installs needs all user data erased before it
@@ -219,6 +223,22 @@ METADATA_SIZE=1024
 
     fn update_with(metadata: &str, properties: &str) -> Update {
         Update { payload_offset: 0, payload_size: 0, properties: properties.into(), metadata: Metadata::parse(metadata) }
+    }
+
+    #[test]
+    fn confirmation_uses_the_display_name_and_shows_a_distinct_build_number() {
+        let build = "post-build-incremental=V.1382233_c65d20_bca618";
+        let display = "version_name_show=PKJ110_15.0.1.622(CN01)";
+        for (metadata, version, detail) in [
+            (format!("{display}\n{build}"), Some("PKJ110_15.0.1.622(CN01)"), Some("V.1382233_c65d20_bca618")),
+            (format!("{build}\nversion_name_show= "), Some("V.1382233_c65d20_bca618"), None),
+            (format!("{build}\nversion_name_show=V.1382233_c65d20_bca618"), Some("V.1382233_c65d20_bca618"), None),
+            (display.to_owned(), Some("PKJ110_15.0.1.622(CN01)"), None),
+            (String::new(), None, None),
+        ] {
+            let update = update_with(&metadata, "");
+            assert_eq!((update.version(), update.build_detail()), (version, detail));
+        }
     }
 
     fn zip_with(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {

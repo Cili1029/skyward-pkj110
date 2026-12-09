@@ -737,6 +737,8 @@ power_off = "Power off"
 
 # The readings of the About and All specs pages.
 [specs]
+pkj110_port = "PKJ110 port {v}"
+upstream_skyward = "Upstream Skyward"
 model = "Model"
 processor = "Processor"
 ram = "RAM"
@@ -895,6 +897,7 @@ package = "Package"
 
 # An install that waits to be confirmed.
 [installing.confirm]
+build_number = "Build number: {number}"
 wipe_needed = "All data has to be wiped"
 version_resets_with_cache = "Installing {v} then empties the data partition, apps, accounts, settings and internal storage included, and formats the metadata and cache partitions."
 version_resets = "Installing {v} then empties the data partition, apps, accounts, settings and internal storage included, and formats the metadata partition."

@@ -85,7 +85,7 @@ pub enum Event {
     /// brings, and whether all user data is to be erased before that
     /// system starts. One that erases always waits, and so does one from a
     /// file on the phone, which a single tap picks.
-    Ready { version: Option<String>, wipe: bool },
+    Ready { version: Option<String>, build: Option<String>, wipe: bool },
     /// An update package passed the checks and is being installed; the
     /// version it brings.
     Installing { version: Option<String> },

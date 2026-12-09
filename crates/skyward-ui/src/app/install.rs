@@ -83,7 +83,7 @@ pub enum Install {
     Choosing(Choice),
     /// An update waits for the user to agree: the version it brings, and
     /// whether all user data is erased after it.
-    Confirming { version: Option<String>, wipe: bool },
+    Confirming { version: Option<String>, build: Option<String>, wipe: bool },
     /// `overwriting` says whether the update writes over the running
     /// system.
     Updating { version: Option<String>, stage: Option<Stage>, overwriting: bool },
@@ -233,7 +233,7 @@ impl App {
         match ev {
             Event::Waiting => *install = Install::Waiting,
             Event::Checking { size } => *install = Install::Checking { size, stage: None },
-            Event::Ready { version, wipe } => *install = Install::Confirming { version, wipe },
+            Event::Ready { version, build, wipe } => *install = Install::Confirming { version, build, wipe },
             Event::Installing { version } => *install = Install::Updating { version, stage: None, overwriting: false },
             Event::Overwriting => {
                 if let Install::Updating { overwriting, .. } = install {
@@ -476,8 +476,8 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = sideloading(&f, &i);
         app.install(Event::Checking { size: 7_103_043_868 }, 0);
-        app.install(Event::Ready { version: Some("OS3.0.306.0.WMACNXM".into()), wipe: true }, 0);
-        assert_eq!(app.state.install, Install::Confirming { version: Some("OS3.0.306.0.WMACNXM".into()), wipe: true });
+        app.install(Event::Ready { version: Some("OS3.0.306.0.WMACNXM".into()), build: None, wipe: true }, 0);
+        assert_eq!(app.state.install, Install::Confirming { version: Some("OS3.0.306.0.WMACNXM".into()), build: None, wipe: true });
         // The question lit the panel, so the user swipes past the wake guard.
         let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Confirm(Confirm::InstallWipe)).unwrap().rect;
         let y = track.centre().1 - app.top().1;
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(app.screen(), Screen::Installing, "an update being written keeps the page");
 
         let mut app = sideloading(&f, &i);
-        app.install(Event::Ready { version: None, wipe: true }, 0);
+        app.install(Event::Ready { version: None, build: None, wipe: true }, 0);
         assert_eq!(app.key(Key::Back, 1000), vec![Effect::Cancel], "turning it down cancels before anything is written");
         assert_eq!(app.state.install, Install::Ending);
         assert_eq!(app.screen(), Screen::Install);

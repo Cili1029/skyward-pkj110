@@ -23,7 +23,9 @@ command -v lz4 >/dev/null || { printf 'Install lz4 on the build host.\n' >&2; ex
 cargo ndk --version
 
 build_dir="${SKYWARD_BUILD_DIR:-$root/target/pkj110}"
-cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward --target-dir "$build_dir/recovery"
+port_version="$(bash ports/pkj110/port-version.sh "$output")"
+printf 'PKJ110 port version: %s\n' "$port_version"
+SKYWARD_PKJ110_VERSION="$port_version" cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward --target-dir "$build_dir/recovery"
 RUSTFLAGS="-C target-feature=+crt-static" \
     cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir "$build_dir/system-init"
 cargo build --locked --release -p skyward-pack --target-dir "$build_dir/host"

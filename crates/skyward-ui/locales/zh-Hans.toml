@@ -646,6 +646,8 @@ edl_note = "高通紧急下载模式"
 power_off = "关机"
 
 [specs]
+pkj110_port = "PKJ110 移植版 {v}"
+upstream_skyward = "上游 Skyward"
 model = "设备型号"
 processor = "处理器"
 ram = "运行内存"
@@ -789,6 +791,7 @@ reason = "原因"
 package = "更新包"
 
 [installing.confirm]
+build_number = "构建号：{number}"
 wipe_needed = "需清除全部数据"
 version_resets_with_cache = "安装 {v} 后将清空 data 分区，包括应用、账户、设置和内部存储，并格式化 metadata 和 cache 分区。"
 version_resets = "安装 {v} 后将清空 data 分区，包括应用、账户、设置和内部存储，并格式化 metadata 分区。"

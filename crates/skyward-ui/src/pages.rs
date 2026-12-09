@@ -27,6 +27,8 @@ use skyward_systems::{Held, Who};
 use skyward_vab::{Slot, Standing};
 use std::path::Path;
 
+const PKJ110_VERSION: Option<&str> = option_env!("SKYWARD_PKJ110_VERSION");
+
 // The colours the stock Settings fills its icons' tiles with, the same in
 // light and dark mode.
 const BLUE: Rgba = Rgba::rgb(0x34, 0x82, 0xff);
@@ -370,7 +372,7 @@ pub fn settings(cx: &Ctx) -> Frame {
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
     y = widgets::section(&mut c, t, f, debug.bottom, l.pick(texts::settings::ABOUT));
-    let mut rows = vec![Row::new(l.pick(texts::page::ABOUT)).trail(Trail::Value(VERSION))];
+    let mut rows = vec![Row::new(l.pick(texts::page::ABOUT)).trail(Trail::Value(PKJ110_VERSION.unwrap_or(VERSION)))];
     let mut opens = vec![Action::Open(Screen::About)];
     if s.offers(Screen::SkywardUpdate) {
         let row = Row::new(l.pick(texts::page::SKYWARD_UPDATE));
@@ -487,9 +489,10 @@ pub fn about(cx: &Ctx) -> Frame {
     let mut c = Canvas::new(m.w, fitted(t, bottom));
     let (out, summary_top, bottom) = about_cards(cx, &mut c);
     let canvas = fit(c, t, bottom);
+    let port = PKJ110_VERSION.map(|v| texts::specs::pkj110_port(cx.state.lang, v));
     let art = HeroArt {
         wordmark: widgets::wordmark(t, f, "Skyward", m.dp(233.7), m.dp(37.8)),
-        version: widgets::version_line(t, f, VERSION),
+        version: widgets::version_line(t, f, port.as_deref().unwrap_or(VERSION)),
         author: widgets::author_line(t, f, AUTHOR),
         runs: canvas.runs(),
     };
@@ -520,6 +523,9 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
     }
     if let Some(r) = &i.android {
         facts.push(Fact { title: l.pick(texts::specs::ANDROID_VERSION), value: r.clone(), link: false });
+    }
+    if PKJ110_VERSION.is_some() {
+        facts.push(Fact { title: l.pick(texts::specs::UPSTREAM_SKYWARD), value: format!("v{VERSION}"), link: false });
     }
     let summary = widgets::facts(c, t, f, m.dp(490.7), &facts, &tone);
     out.push(Hit { rect: summary.rows[1], action: Action::Open(Screen::Specs) });
@@ -1106,7 +1112,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             });
             widgets::footnote(&mut c, t, f, track.y + track.h, note)
         }
-        Install::Confirming { version, wipe } => {
+        Install::Confirming { version, build, wipe } => {
             use texts::installing::confirm;
             let (title, color, icon, detail, which) = if *wipe {
                 let detail = match (version, s.cache_partition) {
@@ -1128,6 +1134,10 @@ pub fn installing(cx: &Ctx) -> Frame {
                 (title, GREEN, Icon::Install, detail, Confirm::Install)
             };
             let y = widgets::list(&mut c, t, f, top, &[standing(&title, color, icon, &detail)]).bottom;
+            let y = match build {
+                Some(number) => widgets::footnote(&mut c, t, f, y, &confirm::build_number(l, number)),
+                None => y,
+            };
             let (label, danger) = confirm_label(which, cx.state);
             let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
             out.push(Hit { rect: track, action: Action::Confirm(which) });
