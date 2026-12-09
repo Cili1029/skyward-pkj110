@@ -10,7 +10,6 @@ pub(super) fn sidebar_section(screen: Screen, restore_job: bool) -> Option<Scree
         Screen::Update => Some(Screen::Update),
         Screen::Slot => Some(Screen::Slot),
         Screen::Systems => Some(Screen::Systems),
-        Screen::Wlan | Screen::WlanPassword | Screen::WlanNetwork | Screen::WlanAdd => Some(Screen::Wlan),
         Screen::Install | Screen::Choose(_) | Screen::Installing => Some(Screen::Install),
         Screen::Backup => Some(Screen::Backup),
         Screen::BackupJob => Some(if restore_job { Screen::Restore } else { Screen::Backup }),
@@ -38,8 +37,7 @@ pub(super) fn sidebar_section(screen: Screen, restore_job: bool) -> Option<Scree
         | Screen::ScreenOff
         | Screen::Language
         | Screen::TimeZone
-        | Screen::TimeZones(_)
-        | Screen::SkywardUpdate => Some(Screen::Settings),
+        | Screen::TimeZones(_) => Some(Screen::Settings),
         Screen::Reboot => Some(Screen::Reboot),
         Screen::Home | Screen::Search | Screen::Fastboot | Screen::CantStart | Screen::Unhandled => None,
     }

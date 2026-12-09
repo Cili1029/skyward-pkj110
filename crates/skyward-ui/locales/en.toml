@@ -58,7 +58,6 @@ share_done = "{p}% done"
 # Over the rows that each do something.
 actions = "Actions"
 # Over the points to note before going on.
-notes = "Notes"
 # What went wrong, and why, as the system says it.
 with_reason = "{what}: {why}"
 
@@ -456,80 +455,6 @@ unreadable = "Couldn't read the file."
 changed_sent = "The file changed while it was sent. Send it again."
 changed_read = "The file changed while it was read. Choose it again."
 
-[wlan]
-turn_on_note = "When on, system updates and new versions of Skyward can download over Wi-Fi."
-cant_turn_on = "Couldn't turn on Wi-Fi: {why}"
-turning_on_wlan = "Turning on Wi-Fi"
-nearby = "Choose a nearby network"
-refresh = "Refresh"
-looking = "Looking for nearby networks"
-add_network = "Add network"
-network_name = "Network name"
-security_title = "Security"
-password = "Password"
-enter_password = "Enter password"
-show_password = "Show password"
-# The keyboard's key that joins the network.
-connect = "Connect"
-details = "Network details"
-bands = "Bands"
-signal_strength = "Signal strength"
-status = "Status"
-standard = "Wi-Fi standard"
-link_speed = "Link speed"
-ip_address = "IP address"
-subnet_mask = "Subnet mask"
-router = "Router"
-forget = "Forget network"
-generation = "Wi-Fi {n}"
-# What the home page says beside its WLAN entry.
-off = "Off"
-turning_on = "Turning on"
-connecting = "Connecting"
-not_connected = "Not connected"
-# What the page says under the network joined of how far it reaches.
-needs_login = "This network needs a sign-in in a browser before it reaches the internet, and Skyward has no browser to sign in with. Use a network that needs no sign-in instead, such as a phone's hotspot."
-offline = "This network doesn't reach the internet: {why}"
-
-# A signal's strength in words.
-[wlan.signal]
-excellent = "Excellent"
-good = "Good"
-fair = "Fair"
-weak = "Weak"
-
-# How a network is protected, where the name is not a standard's own.
-[wlan.security]
-none = "None"
-enhanced_open = "Enhanced Open"
-
-# How joining the network chosen goes, under its name.
-[wlan.joining]
-getting_address = "Getting an IP address"
-sign_in_required = "Sign-in required"
-no_internet = "Connected, no internet"
-connected = "Connected"
-wrong_password = "Wrong password"
-not_found = "Network not found"
-failed = "Couldn't connect"
-no_address = "Couldn't get an IP address"
-
-# Why the update server gave no answer.
-[update.unanswered]
-login = "Couldn't check for updates. The Wi-Fi network joined needs a sign-in in a browser before it reaches the internet, and Skyward has no browser to sign in with. Use a network that needs no sign-in instead, such as a phone's hotspot."
-offline = "Couldn't check for updates. The Wi-Fi network joined doesn't reach the internet: {why}"
-failed = "Couldn't check for updates: {why}"
-
-# Why downloading the full package did not end with it whole.
-[download.failed]
-no_room = "Not enough internal storage: {needed} has to be free, and {free} is."
-damaged = "The full OTA package didn't verify and was deleted. Download it again."
-changed = "The server has a newer version now. Check for updates again."
-other = "Download failed: {why}"
-# Skyward's own build goes into memory.
-no_memory = "Not enough memory: {needed} has to be free, and {free} is."
-skyward_damaged = "The package didn't verify and was deleted. Update again."
-
 [terminal]
 exited = "The shell exited with code {code}"
 signalled = "Signal {signal} stopped the shell"
@@ -550,31 +475,7 @@ stopped = "File transfer stopped: {why}"
 
 [update]
 merge_failed = "Couldn't merge the update: {why}"
-# Beside an entry whose page has found a newer version.
-new_version = "New version"
-new_version_named = "New version {version}"
-up_to_date = "Up to date"
 current_version = "Current version"
-online = "Online update"
-# What downloading or checking for updates needs first.
-wlan_first = "Connect to Wi-Fi first"
-checking = "Checking for updates"
-check = "Check for updates"
-none_known = "The server knows of no system update for this phone."
-full_package = "Full OTA package {size}"
-downloading = "Downloading"
-checking_part = "Verifying what was downloaded"
-pause = "Pause"
-pausing = "Pausing"
-paused = "Download paused."
-download = "Download"
-resume = "Resume download"
-downloaded = "{done} downloaded"
-downloaded_to_storage = "Downloaded to internal storage"
-saved_in = "The full OTA package is saved in “/sdcard/{folder}”, and stays there after it's installed."
-keeps_data = "Installing a system update deletes no user data. Backing up first is still wise."
-resumable = "A download cut short can be resumed, keeping what was downloaded."
-optimizes = "After the update the system optimizes itself in the background, and the phone may run warm or use more battery for 1 to 3 days."
 # Over where an update the system installed stands.
 merging = "Merging"
 merging_note = "Partitions in super aren't flashed until it merges. Merging goes on after going back."
@@ -655,7 +556,6 @@ remove = "Slide to remove"
 # titles.
 [page]
 home = "Home"
-wlan = "Wi-Fi"
 decrypt = "Decrypt"
 advanced = "Advanced"
 settings = "Settings"
@@ -664,8 +564,7 @@ about = "About phone"
 specs = "All specs"
 logs = "Export logs"
 screen_timeout = "Screen timeout"
-update = "System update"
-skyward_update = "Skyward update"
+update = "System update status"
 files = "File manager"
 terminal = "Terminal"
 language = "Language"
@@ -685,27 +584,6 @@ filesystems = "Filesystems"
 # Under the word that the second system did not start.
 tap_to_see_why = "Tap to see why"
 no_second_system = "No second system"
-
-# What the settings page says beside its Skyward update entry.
-[skyward_update]
-updating = "Updating"
-updated = "Updated"
-package = "Package {size}"
-no_package = "No package for this phone"
-newest_is = "The newest release is {version}"
-writing = "Writing the recovery partitions"
-keep_power = "Don't power off until it's written."
-succeeded = "Updated"
-in_one = "Skyward {version} is in slot {slot}'s recovery partition."
-in_two = "Skyward {version} is in the recovery partitions of slots {a} and {b}."
-stopped = "Download stopped."
-not_written = "Couldn't update. Nothing was written."
-partly_one = "Slot {slot}'s recovery partition was only partly written, so rebooting to recovery may not start Skyward. Update again, and reboot once it's done."
-partly_two = "The recovery partitions of slots {a} and {b} were only partly written, so rebooting to recovery may not start Skyward. Update again, and reboot once it's done."
-download_and_update = "Download and update"
-from_github = "The new version is downloaded from GitHub and goes into the recovery partitions once its SHA-256 checks out. The system and user data are left as they are."
-both_slots = "The new version goes into the recovery partition of the slot that starts next, and into the other slot's where it holds Skyward."
-reboot_to_use = "Once updated, reboot to recovery to use the new version."
 
 [settings]
 light_mode = "Light mode"
@@ -1015,7 +893,6 @@ in_specs = "Settings > About phone > All specs"
 # them in Latin ones. The English words answer in every language, so the
 # names every language borrows, such as adb and ota, are given here alone.
 [search.keys]
-wlan = "wifi wlan"
 dual_boot = "dualboot multiboot linux"
 install = "install"
 from_storage = "sdcard zip"
@@ -1031,7 +908,7 @@ terminal = "terminal shell"
 relabel = "context restorecon label"
 filesystems = "fsck filesystem f2fs ext4"
 logs = "logs dmesg"
-update = "update ota merge snapshot download"
+update = "system update status ota merge snapshot"
 settings = "settings"
 dark_mode = "dark theme"
 brightness = "brightness"
@@ -1044,7 +921,6 @@ time_zone = "timezone"
 reboot = "reboot fastboot bootloader edl"
 slot = "slot"
 about = "about version"
-skyward_update = "update upgrade release github"
 specs = "specs"
 license = "license gpl"
 fonts = "font misans kirkmono"
@@ -1459,18 +1335,12 @@ too_big_to_edit = "Files over 2 MB can't be edited"
 not_text = "Only UTF-8 text files can be edited"
 permissions_failed = "Couldn't change the permissions: {why}"
 permissions_unsupported = "Permissions can't be changed here"
-wep_unsupported = "WEP networks aren't supported"
-enterprise_unsupported = "Networks that need an account sign-in aren't supported"
-enter_network_name = "Enter the network's name"
-network_name_long = "A network's name can't be over {max} characters"
-enter_password = "Enter a password"
-password_length = "Enter a password of 8 to 63 characters"
 
 # Why going back does nothing while work is under way.
 [toast.back]
+writing = "Writing. Wait for it to finish"
 wait_or_stop = "Wait for it to finish, or stop it, before going back"
 wait = "Wait for it to finish before going back"
-writing = "Writing. Wait for it to finish"
 restoring = "Restoring. Wait for it to finish"
 installing = "Installing. Wait for it to finish"
 flashing = "Flashing. Wait for it to finish"

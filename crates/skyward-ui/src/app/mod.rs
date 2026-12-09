@@ -22,14 +22,9 @@ use crate::settings::Settings;
 use crate::term::{self, Term, TermKey};
 use crate::texts;
 use crate::theme::Theme;
-use crate::widgets::{self, Bar, Bolt, Cap, Layer, WlanMark};
+use crate::widgets::{self, Bar, Bolt, Cap, Layer};
 use skyward_info::DeviceInfo;
 use skyward_install::{Event, ImageKind, Outcome, Place as FlashPlace, Reflash, Refusal, Stage, Target as FlashTarget};
-use skyward_net::download::{Failure, Progress};
-use skyward_net::github::{Build, Newest};
-use skyward_net::release::{Release, Unanswered};
-use skyward_net::supplicant::Security;
-use skyward_net::wlan::{Joined, Network, Power, Stage as Joining, Traffic, Wlan};
 use skyward_systems::{Overview, Who};
 use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
@@ -51,16 +46,13 @@ mod prefs;
 mod reboot;
 mod relabel;
 mod scroll;
-mod skyward;
 mod state;
 mod systems;
 mod split;
 mod terminal;
 #[cfg(test)]
 mod testing;
-mod update;
 mod wipe;
-mod wlan;
 
 pub use backup::*;
 pub use decrypt::*;
@@ -73,13 +65,10 @@ pub use mount::*;
 pub use prefs::*;
 pub use reboot::*;
 pub use relabel::*;
-pub use skyward::*;
 pub use state::*;
 pub use systems::*;
 pub use terminal::*;
-pub use update::*;
 pub use wipe::*;
-pub use wlan::*;
 
 /// The pages of the recovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,9 +138,6 @@ pub enum Screen {
     /// Where an update the system installed stands, and merging it into
     /// the slot it went to.
     Update,
-    /// Skyward's newest release, and updating to it: its build for the
-    /// phone downloaded and written into the recovery partitions.
-    SkywardUpdate,
     /// Skyward's own licence.
     License,
     /// The interface typeface and the terms it is used under.
@@ -183,16 +169,6 @@ pub enum Screen {
     Clash,
     /// Copying, moving or deleting under way, and how it ended.
     FileJob,
-    /// The WLAN switch, the network chosen and how joining it goes, and
-    /// the networks in range.
-    Wlan,
-    /// The password of the network chosen, typed on the screen's keyboard.
-    WlanPassword,
-    /// The network joined, and the address and the rest it gave.
-    WlanNetwork,
-    /// A network added by hand: its name, how it is protected and its
-    /// password, typed on the screen's keyboard.
-    WlanAdd,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,44 +330,6 @@ pub enum Action {
     ChooseFs(FsChoice),
     /// Stop copying, moving or deleting.
     StopJob,
-    /// Join the network at this place in the list of those in range, or
-    /// open the page of the one joined.
-    JoinNetwork(usize),
-    /// Open the details of the network at this place in the list of those
-    /// in range.
-    NetworkDetails(usize),
-    /// The network chosen: its password again once refused, its details
-    /// otherwise.
-    OpenJoined,
-    /// Leave the network joined, and forget it.
-    LeaveNetwork,
-    /// Look for the networks in range again.
-    Rescan,
-    /// Open the page that adds a network by hand.
-    AddNetwork,
-    /// Type into this field of the page that adds a network.
-    TypeInto(Field),
-    /// Open the protections a network added by hand can have.
-    ChooseSecurity,
-    /// Take this protection, and close the list.
-    PickSecurity(Security),
-    /// Close the list open over the page, choosing nothing.
-    CloseChoices,
-    /// Ask the update server for the newest system.
-    CheckUpdate,
-    /// Download the newest system's full package, or carry on downloading
-    /// it.
-    Download,
-    StopDownload,
-    /// Install the full package downloaded.
-    InstallDownloaded,
-    /// Ask GitHub for Skyward's newest release.
-    CheckSkyward,
-    /// Download the newest release's build for the phone and write it into
-    /// the recovery partitions.
-    UpdateSkyward,
-    /// Stop downloading the build.
-    StopSkywardUpdate,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -577,27 +515,6 @@ pub enum Effect {
     StopBackup,
     /// Read where the update stands, telling it with [`App::set_update`].
     ReadUpdate,
-    /// Turn the WLAN on or off; how it stands comes back with
-    /// [`App::set_wlan`].
-    Wlan(bool),
-    ScanWlan,
-    JoinWlan { ssid: Vec<u8>, name: String, security: Security, password: Secret },
-    LeaveWlan,
-    /// Ask the update server for the newest system, telling what it
-    /// answered with [`App::update_checked`].
-    CheckUpdate,
-    /// Download `release`'s full package into [`DOWNLOADS`], telling how it
-    /// goes with [`App::download_progress`] and [`App::download_ended`].
-    Download(Release),
-    StopDownload,
-    /// Ask GitHub for Skyward's newest release, telling what it answered
-    /// with [`App::skyward_checked`].
-    CheckSkyward,
-    /// Download `build` and write it into the recovery partitions, telling
-    /// how it goes with [`App::skyward_progress`] and
-    /// [`App::skyward_ended`].
-    UpdateSkyward(Build),
-    StopSkywardUpdate,
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,

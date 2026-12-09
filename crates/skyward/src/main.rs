@@ -41,14 +41,10 @@ mod settings;
 mod systems;
 #[cfg(target_os = "android")]
 mod ui;
-#[cfg(target_os = "android")]
-mod updates;
 #[cfg(any(target_os = "android", test))]
 mod waveform;
 #[cfg(target_os = "android")]
 mod wipe;
-#[cfg(target_os = "android")]
-mod wlan;
 
 #[derive(Parser)]
 #[command(name = "skyward", version, about = "Skyward recovery")]
@@ -599,20 +595,11 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     }
     // A program that registers with the service directory needs the
     // directory to know the phone describes what it registers, and so does
-    // the secure element service where the recovery serves it. The WLAN's
-    // supplicant registers whenever the WLAN is turned on, and the
-    // directory can no longer start again by then: the key service
-    // registers with it below, and nothing would register that again.
+    // the secure element service where the recovery serves it.
     let mut registering: Vec<String> = programs().flat_map(|s| s.ready_service.iter().chain(&s.registers).cloned()).collect();
     if found.as_deref().is_ok_and(keys::serves_elements) {
         registering.push(skyward_omapi::SERVICE.to_string());
     }
-    registering.extend(cfg.wlan.iter().map(|w| w.service.clone()));
-    // A program may register more than the recovery waits for, as the
-    // WLAN's supplicant registers its maker's own service beside
-    // Android's, and ends where the directory turns one of them away. So
-    // the directory is told of all the phone describes, as the phone's
-    // own is.
     let mut told = registering.clone();
     told.extend(described.into_iter().filter(|name| !registering.contains(name)));
     if !told.is_empty() {
@@ -784,8 +771,7 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
 fn recovery() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let run = || -> Result<()> {
-        // Open to the programs the recovery runs as other users, the
-        // supplicant among them, whatever the umask.
+        // Allow programs running under other users to access the runtime directory.
         std::fs::create_dir_all(skyward_sys::RUN).with_context(|| format!("make {}", skyward_sys::RUN))?;
         std::fs::set_permissions(skyward_sys::RUN, std::fs::Permissions::from_mode(0o755))
             .with_context(|| format!("open {} to the recovery's other users", skyward_sys::RUN))?;

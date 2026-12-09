@@ -177,7 +177,7 @@ pub fn power(target: Power) -> Result<()> {
 
 /// The folder the recovery service keeps what it makes for itself in, for
 /// as long as the phone stays in recovery: its logs, the screenshots that
-/// wait for internal storage, the supplicant's settings. Install scripts
+/// wait for internal storage. Install scripts
 /// written for other recoveries often empty /tmp before they start; this
 /// folder is out of their way.
 pub const RUN: &str = "/skyward/run";

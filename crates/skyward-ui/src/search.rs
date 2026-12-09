@@ -46,7 +46,6 @@ const SETTINGS: Text = page::SETTINGS;
 const MOUNT: Text = page::MOUNT;
 
 pub const ENTRIES: &[Entry] = &[
-    entry(page::WLAN, HOME, Screen::Wlan, keys::WLAN),
     entry(page::DUAL_BOOT, HOME, Screen::Systems, keys::DUAL_BOOT),
     entry(INSTALL, HOME, Screen::Install, keys::INSTALL),
     entry(texts::install::title::FROM_STORAGE, INSTALL, Screen::Install, keys::FROM_STORAGE),
@@ -75,7 +74,6 @@ pub const ENTRIES: &[Entry] = &[
     entry(page::REBOOT, HOME, Screen::Reboot, keys::REBOOT),
     entry(texts::slot::BOOT_SLOT, page::REBOOT, Screen::Slot, keys::SLOT),
     entry(page::ABOUT, SETTINGS, Screen::About, keys::ABOUT),
-    entry(page::SKYWARD_UPDATE, SETTINGS, Screen::SkywardUpdate, keys::SKYWARD_UPDATE),
     entry(page::SPECS, texts::search::IN_ABOUT, Screen::Specs, keys::SPECS),
     entry(page::LICENSE, texts::search::IN_SPECS, Screen::License, keys::LICENSE),
     entry(page::FONTS, texts::search::IN_SPECS, Screen::FontLicense, keys::FONTS),
@@ -120,8 +118,7 @@ pub fn find(query: &str, l: Lang) -> Vec<&'static Entry> {
     found.into_iter().map(|(_, _, e)| e).collect()
 }
 
-/// What [`find`] finds that the phone has, as `offers` tells of each page:
-/// a phone whose WLAN the recovery does not bring up has no WLAN page.
+/// Limit search results to pages available on this phone.
 pub fn find_on(query: &str, l: Lang, offers: impl Fn(Screen) -> bool) -> Vec<&'static Entry> {
     find(query, l).into_iter().filter(|e| offers(e.screen)).collect()
 }
@@ -163,14 +160,6 @@ mod tests {
     }
 
     #[test]
-    fn the_wlan_is_found_where_the_phone_has_it() {
-        assert_eq!(titles("wifi"), ["WLAN"]);
-        assert_eq!(find_on("wlan", Lang::Hans, |_| true).iter().map(|e| Lang::Hans.pick(e.title)).collect::<Vec<_>>(), ["WLAN"]);
-        assert!(find_on("wlan", Lang::Hans, |s| s != Screen::Wlan).is_empty());
-        assert_eq!(titles("xiazai"), ["系统更新", "Skyward 更新"]);
-    }
-
-    #[test]
     fn the_second_system_is_found_where_the_phone_can_hold_one() {
         assert_eq!(titles("sxt"), ["双系统"]);
         assert_eq!(titles("qiehuan"), ["双系统"]);
@@ -179,18 +168,13 @@ mod tests {
     }
 
     #[test]
-    fn skyward_is_updated_from_its_own_page() {
-        assert_eq!(titles("skyward"), ["Skyward 更新"]);
-        assert_eq!(titles("gengxin"), ["系统更新", "Skyward 更新"]);
-        assert!(find_on("skyward", Lang::Hans, |s| s != Screen::SkywardUpdate).is_empty());
-    }
-
-    #[test]
     fn a_title_is_found_in_the_language_the_pages_speak() {
         let english = |query| find(query, Lang::En).iter().map(|e| Lang::En.pick(e.title)).collect::<Vec<_>>();
         assert_eq!(english("brightness"), ["Screen brightness"]);
         assert_eq!(english("about"), ["About phone"]);
-        assert_eq!(english("wi-fi"), ["Wi-Fi"]);
+        assert!(english("wi-fi").is_empty());
+        assert_eq!(titles("xtgx"), ["系统更新状态"]);
+        assert!(titles("xiazai").is_empty());
         let traditional = find("設定", Lang::Hant);
         assert_eq!(traditional.first().map(|e| Lang::Hant.pick(e.title)), Some("設定"));
         assert!(find("设置", Lang::Hant).is_empty(), "the simplified title belongs to the other script");

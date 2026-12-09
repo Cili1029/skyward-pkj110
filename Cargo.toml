@@ -16,7 +16,6 @@ members = [
     "crates/skyward-info",
     "crates/skyward-install",
     "crates/skyward-mtp",
-    "crates/skyward-net",
     "crates/skyward-preview",
     "crates/skyward-pack",
     "crates/skyward-sys",

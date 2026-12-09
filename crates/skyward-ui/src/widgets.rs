@@ -17,35 +17,6 @@ pub struct Block {
     pub rows: Vec<Rect>,
 }
 
-/// The WLAN's fan centred on `(cx, cy)`, its widest arc reaching `r` from
-/// the dot the arcs open up from: the first `level` arcs in `lit`, the
-/// rest in `unlit`.
-pub fn wlan_fan(c: &mut Canvas, cx: f32, cy: f32, r: f32, level: u8, lit: Rgba, unlit: Rgba) {
-    let w = 0.17 * r;
-    let dot = 0.13 * r;
-    // From the top of the widest arc to the foot of the dot.
-    let apex = cy + (r - dot) / 2.0;
-    for (k, reach) in [0.42f32, 0.71, 1.0].into_iter().enumerate() {
-        let color = if (k as u8) < level { lit } else { unlit };
-        c.stroke_arc(cx, apex, r * reach - w / 2.0, -135f32.to_radians(), 90f32.to_radians(), w, color);
-    }
-    c.fill_circle(cx, apex, dot, lit);
-}
-
-/// A padlock `h` tall centred on `(cx, cy)`: its body, and the shackle
-/// over it.
-pub fn padlock(c: &mut Canvas, cx: f32, cy: f32, h: f32, color: Rgba) {
-    let (bw, bh) = (0.84 * h, 0.6 * h);
-    let sw = 0.13 * h;
-    let shackle = 0.25 * h;
-    let top = cy - h / 2.0;
-    let body = top + h - bh;
-    c.stroke_arc(cx, top + shackle + sw / 2.0, shackle, -180f32.to_radians(), 180f32.to_radians(), sw, color);
-    c.line(cx - shackle, top + shackle + sw / 2.0, cx - shackle, body, sw, color);
-    c.line(cx + shackle, top + shackle + sw / 2.0, cx + shackle, body, sw, color);
-    c.fill_round_rect(cx - bw / 2.0, body, bw, bh, 0.12 * h, color);
-}
-
 /// The colours a card is drawn in: the page's own, or light on dark over the
 /// About backdrop.
 #[derive(Clone, Copy)]
@@ -56,13 +27,6 @@ pub struct Tone {
     pub value: Rgba,
     pub chevron: Rgba,
     pub caption: Rgba,
-    /// The arcs of a WLAN fan its signal does not light.
-    pub faint: Rgba,
-    /// The round button at the end of a WLAN network's row, and its arrow.
-    pub round: Rgba,
-    pub round_mark: Rgba,
-    /// The arrows after the value of a row that opens a list of choices.
-    pub updown: Rgba,
 }
 
 impl Tone {
@@ -75,10 +39,6 @@ impl Tone {
             value: p.value,
             chevron: p.chevron,
             caption: p.spec_label,
-            faint: p.chevron,
-            round: p.round,
-            round_mark: p.round_mark,
-            updown: p.updown,
         }
     }
 
@@ -91,29 +51,6 @@ impl Tone {
             value: h.value,
             chevron: h.chevron,
             caption: h.value,
-            faint: h.chevron,
-            round: t.pal.round,
-            round_mark: t.pal.round_mark,
-            updown: t.pal.updown,
-        }
-    }
-
-    /// White on the accent, as the network joined stands out on the WLAN
-    /// page: what is not the title at 60%, the round button at 18%.
-    pub fn lit(t: &Theme) -> Tone {
-        let (accent, white) = (t.pal.accent, Rgba::rgb(255, 255, 255));
-        let at = |k: f32| crate::color::mix(accent, white, k);
-        Tone {
-            card: accent,
-            text: white,
-            sub: at(0.6),
-            value: at(0.6),
-            chevron: white,
-            caption: at(0.6),
-            faint: at(0.35),
-            round: at(0.18),
-            round_mark: white,
-            updown: at(0.6),
         }
     }
 }
@@ -254,8 +191,6 @@ pub(crate) fn wrap(c: &Canvas, face: &Face, text: &str, px: f32, max_w: f32) -> 
 pub struct Bar<'a> {
     pub clock: &'a str,
     pub battery: Option<(u8, Option<Bolt>)>,
-    /// The network joined, while it has an address.
-    pub wlan: Option<WlanMark>,
     /// The data partition, open or not; nothing once it is wiped, when
     /// there is nothing in it to open.
     pub data: Option<bool>,
@@ -274,26 +209,10 @@ pub enum Bolt {
     Quick,
 }
 
-/// What the status bar shows of the network joined: how many of the fan's
-/// three arcs its signal lights, whether data came in and went out in the
-/// last second, and how fast in all, in figures over their unit.
-pub struct WlanMark {
-    pub level: u8,
-    pub receiving: bool,
-    pub sending: bool,
-    pub speed: String,
-    pub unit: &'static str,
-}
-
 /// Below this level the battery fills red while the cable is out.
 pub const LOW_BATTERY: u8 = 20;
 
-/// Clock on the left; on the right the battery as the stock status bar draws
-/// it, with a bolt past it while the cable is in, and before it the network
-/// joined and how fast data goes over it, the data partition's lock, the
-/// slot in a tag as the stock bar tags a VPN, and the battery's temperature
-/// in figures over their unit as the stock bar gives a speed. `ink` colours
-/// the clock and every mark but the battery.
+/// Draw the clock, battery, charging indicator, data lock, slot and temperature.
 pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     let m = &t.m;
     let cy = m.status_cy;
@@ -311,14 +230,8 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         c.lay(&art, ox, oy, 1.0);
         right -= m.dp(BATTERY_W_DP + BATTERY_CAP_DP);
     }
-    // From the battery leftwards: the network's fan, the data partition's
-    // lock, the slot's badge, the temperature, and leftmost, as the stock
-    // bar keeps it, how fast data goes.
     let gap = m.dp(MARK_GAP_DP);
     let mut left = right;
-    if let Some(w) = &bar.wlan {
-        left = wlan_mark(c, t, w, right, cy, ink);
-    }
     if let Some(open) = bar.data {
         let (art, ox, oy, w) = lock_mark(t, open, left - gap, cy, ink);
         c.lay(&art, ox, oy, 1.0);
@@ -330,10 +243,7 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         left -= gap + w;
     }
     if let Some(tenths) = bar.temp {
-        left = speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
-    }
-    if let Some(w) = &bar.wlan {
-        speed(c, t, f, &w.speed, w.unit, left - gap, cy, ink);
+        speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
     }
 }
 
@@ -466,82 +376,6 @@ fn lock_mark(t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> (Canvas, 
     hole.fill_circle(mid, round, m.dp(KEYHOLE_R_DP), white);
     hole.fill_round_rect(mid - slot_w / 2.0, round, slot_w, slot_h, slot_w / 2.0, white);
     (knock_out(&shape, &hole, ink), ox as i32, oy as i32, w)
-}
-
-// The network's marks in the status bar, as the stock one draws them, in
-// dp: the arrows' middle in from what is right of them, and the fan's point
-// left of the arrows and below the bar's middle; the fan's slice and its
-// inner and outer arc's edges from its point, either side of straight up;
-// and the arrows' tips and bases from the fan's point, either half of their
-// width, and how round their tips and other corners are.
-const ARROWS_IN_DP: f32 = 5.57;
-const FAN_LEFT_OF_ARROWS_DP: f32 = 7.0;
-const FAN_POINT_DP: f32 = 6.06;
-const FAN_SLICE_DP: f32 = 3.81;
-const FAN_INNER_DP: (f32, f32) = (5.49, 7.83);
-const FAN_OUTER_DP: (f32, f32) = (9.51, 11.83);
-const FAN_HALF: f32 = std::f32::consts::FRAC_PI_4;
-const ARROW_UP_DP: (f32, f32) = (-5.46, -2.84);
-const ARROW_DOWN_DP: (f32, f32) = (-2.09, 0.58);
-const ARROW_HALF_DP: f32 = 1.83;
-const ARROW_ROUND_DP: (f32, f32) = (0.63, 0.33);
-
-/// The network joined, left of `right` and on the bar's middle `cy`: the
-/// fan, its arcs lit as far as the signal reaches, and the arrows out and
-/// in, each lit while data goes that way. Returns where it starts.
-fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
-    let m = &t.m;
-    let dim = t.pal.battery.empty;
-    let ax = right - m.dp(ARROWS_IN_DP);
-    let (fx, point) = (ax - m.dp(FAN_LEFT_OF_ARROWS_DP), cy + m.dp(FAN_POINT_DP));
-    // The slice is lit whenever a network is joined.
-    c.fill_sector(fx, point, 0.0, m.dp(FAN_SLICE_DP), FAN_HALF, ink);
-    for (arc, from) in [(FAN_INNER_DP, 2), (FAN_OUTER_DP, 3)] {
-        c.fill_sector(fx, point, m.dp(arc.0), m.dp(arc.1), FAN_HALF, if w.level >= from { ink } else { dim });
-    }
-    let half = m.dp(ARROW_HALF_DP);
-    let (tip, corner) = (m.dp(ARROW_ROUND_DP.0), m.dp(ARROW_ROUND_DP.1));
-    let (up, up_base) = (point + m.dp(ARROW_UP_DP.0), point + m.dp(ARROW_UP_DP.1));
-    let (down_base, down) = (point + m.dp(ARROW_DOWN_DP.0), point + m.dp(ARROW_DOWN_DP.1));
-    let out = [(ax, up), (ax + half, up_base), (ax - half, up_base)];
-    round_triangle(c, out, [tip, corner, corner], if w.sending { ink } else { dim });
-    let into = [(ax, down), (ax - half, down_base), (ax + half, down_base)];
-    round_triangle(c, into, [tip, corner, corner], if w.receiving { ink } else { dim });
-    fx - m.dp(FAN_OUTER_DP.1) * FAN_HALF.sin()
-}
-
-/// A triangle with each corner rounded to its own radius in `radii`.
-fn round_triangle(c: &mut Canvas, corners: [(f32, f32); 3], radii: [f32; 3], color: Rgba) {
-    let centre = ((corners[0].0 + corners[1].0 + corners[2].0) / 3.0, (corners[0].1 + corners[1].1 + corners[2].1) / 3.0);
-    // The normal of the edge from `p` to `q` that points away from the
-    // middle.
-    let outward = |p: (f32, f32), q: (f32, f32)| {
-        let (ex, ey) = (q.0 - p.0, q.1 - p.1);
-        let len = ex.hypot(ey);
-        let n = (ey / len, -ex / len);
-        let mid = ((p.0 + q.0) / 2.0 - centre.0, (p.1 + q.1) / 2.0 - centre.1);
-        if n.0 * mid.0 + n.1 * mid.1 < 0.0 {
-            (-n.0, -n.1)
-        } else {
-            n
-        }
-    };
-    let mut outline = Vec::new();
-    for (i, r) in radii.into_iter().enumerate() {
-        let (p, v, q) = (corners[(i + 2) % 3], corners[i], corners[(i + 1) % 3]);
-        let (a, b) = (outward(p, v), outward(v, q));
-        // The corner's circle sits `r` in from both its edges.
-        let (sx, sy) = (a.0 + b.0, a.1 + b.1);
-        let k = 2.0 * r / (sx * sx + sy * sy);
-        let (ox, oy) = (v.0 - sx * k, v.1 - sy * k);
-        let (from, to) = (a.1.atan2(a.0), b.1.atan2(b.0));
-        let turn = (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        for s in 0..=4 {
-            let at = from + turn * s as f32 / 4.0;
-            outline.push((ox + r * at.cos(), oy + r * at.sin()));
-        }
-    }
-    c.fill_convex(&outline, color);
 }
 
 // How fast data goes, as the stock status bar writes it, in dp: the size
@@ -1442,23 +1276,12 @@ pub enum Trail<'a> {
     Switch(bool),
     Badge(&'a str),
     Check(bool),
-    /// A WLAN network's padlock, where joining it takes a password, and the
-    /// round button that opens its details.
-    Network { locked: bool },
-    /// The value chosen, and the arrows up and down that say the row opens
-    /// a list of choices.
-    Choice(&'a str),
 }
 
 #[derive(Clone, Copy)]
 pub struct Row<'a> {
     pub icon: Option<(Rgba, Icon)>,
-    /// A WLAN fan before the title in place of an icon, lit to this many
-    /// arcs of three.
-    pub fan: Option<u8>,
     pub title: &'a str,
-    /// A word in an outline after the title, such as a network's bands.
-    pub tag: Option<&'a str>,
     pub sub: Option<&'a str>,
     pub trail: Trail<'a>,
     pub tint: Option<Rgba>,
@@ -1466,18 +1289,10 @@ pub struct Row<'a> {
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Row { icon: None, fan: None, title, tag: None, sub: None, trail: Trail::Arrow, tint: None }
+        Row { icon: None, title, sub: None, trail: Trail::Arrow, tint: None }
     }
     pub fn icon(mut self, color: Rgba, icon: Icon) -> Self {
         self.icon = Some((color, icon));
-        self
-    }
-    pub fn fan(mut self, level: u8) -> Self {
-        self.fan = Some(level);
-        self
-    }
-    pub fn tag(mut self, tag: &'a str) -> Self {
-        self.tag = Some(tag);
         self
     }
     pub fn subtitle(mut self, sub: &'a str) -> Self {
@@ -1552,11 +1367,7 @@ fn fitted(c: &Canvas, face: &Face, text: &str, px: f32, max_w: f32) -> Vec<Strin
 fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     let m = &t.m;
     let card_w = m.w as f32 - m.margin * 2.0;
-    let text_x = match (r.fan, r.icon) {
-        (Some(_), _) => m.dp(FAN_TEXT_X),
-        (None, Some(_)) => m.inner + m.icon + m.icon_gap,
-        (None, None) => m.inner,
-    };
+    let text_x = if r.icon.is_some() { m.inner + m.icon + m.icon_gap } else { m.inner };
     // What the row's end takes beside its value.
     let end = match r.trail {
         Trail::None => m.inner,
@@ -1566,29 +1377,19 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         Trail::Switch(_) => m.inner + m.switch_w + m.value_gap,
         Trail::Badge(_) => m.inner + m.badge_w + m.value_gap,
         Trail::Check(_) => m.inner + m.dp(24.0) + m.value_gap,
-        Trail::Network { locked } => {
-            m.inner + m.dp(ROUND_D) + m.value_gap + if locked { m.dp(LOCK_GAP + LOCK_W) } else { 0.0 }
-        }
-        Trail::Choice(_) => m.dp(UPDOWN_RIGHT + UPDOWN_W + UPDOWN_VALUE_GAP) + m.value_gap,
     };
-    // A name with a fan or a tag stays on the line they are on.
-    let one_line = r.fan.is_some() || r.tag.is_some();
     let width = |text: &str| c.text_width(&f.heading, text, m.row_title_px);
-    let title_w = width(r.title) + tag_room(c, t, f, r);
+    let title_w = width(r.title);
     // A value has the room the title leaves it. Where the two do not fit
     // side by side, the title goes onto lines as narrow as its longest
     // word, and no narrower than a third of the row, and the value has
     // the rest, and no less than half the row, on as many lines as it
     // takes there.
     let (value_lines, value_w, value_max) = match r.trail {
-        Trail::Value(s) | Trail::Text(s) | Trail::Choice(s) => {
+        Trail::Value(s) | Trail::Text(s) => {
             let room = card_w - text_x - end;
-            let narrowest = if one_line {
-                title_w
-            } else {
-                let word = r.title.split(|ch: char| !in_word(ch)).map(width).fold(0.0, f32::max);
-                title_w.min(word.max(room / 3.0))
-            };
+            let word = r.title.split(|ch: char| !in_word(ch)).map(width).fold(0.0, f32::max);
+            let narrowest = title_w.min(word.max(room / 3.0));
             let has = (room - narrowest).max(room / 2.0);
             let lines = fitted(c, &f.value, s, m.sub_px, has);
             let widest = lines.iter().map(|line| c.text_width(&f.value, line, m.sub_px)).fold(0.0, f32::max);
@@ -1601,15 +1402,11 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         _ => (Vec::new(), 0.0, None),
     };
     let text_max = card_w - text_x - (end + value_w);
-    let title_lines = if one_line { vec![r.title.to_string()] } else { fitted(c, &f.heading, r.title, m.row_title_px, text_max) };
+    let title_lines = fitted(c, &f.heading, r.title, m.row_title_px, text_max);
     let sub_lines = r.sub.map(|s| wrap(c, &f.body, s, m.sub_px, text_max)).unwrap_or_default();
     let mut lay = Layout { text_x, text_max, title_lines, value_lines, value_w, value_max, sub_lines, h: 0.0 };
     lay.h = if lay.title_lines.len() == 1 && lay.sub_lines.is_empty() {
-        if r.fan.is_some() {
-            m.dp(FAN_ROW_H)
-        } else {
-            m.row_h
-        }
+        m.row_h
     } else {
         (lay.block(t, f) + m.row_pad_v * 2.0).max(m.row_h)
     };
@@ -1621,11 +1418,6 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     lay
 }
 
-/// The room a row's tag takes after its title.
-fn tag_room(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> f32 {
-    r.tag.map_or(0.0, |tag| c.text_width(&f.body, tag, t.m.dp(TAG_PX)) + t.m.dp(TAG_PAD * 2.0 + TAG_GAP))
-}
-
 fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f32, tone: &Tone) {
     let m = &t.m;
     let card_x = m.margin;
@@ -1634,18 +1426,12 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
     if let Some((color, icon)) = r.icon {
         icons::tile(c, t, card_x + m.inner, cy - m.icon / 2.0, color, icon);
     }
-    if let Some(level) = r.fan {
-        wlan_fan(c, card_x + m.dp(FAN_CX), cy, m.dp(FAN_R), level, tone.text, tone.faint);
-    }
     let tx = card_x + lay.text_x;
     let color = r.tint.unwrap_or(tone.text);
-    // A tag takes its room from the title's.
-    let title_room = (lay.text_max - tag_room(c, t, f, r)).max(0.0);
-    let title_max = Some(title_room);
+    let title_max = Some(lay.text_max.max(0.0));
     let (tt, tb) = f.heading.ink(m.row_title_px);
-    let title_cy = if lay.title_lines.len() == 1 && lay.sub_lines.is_empty() {
+    if lay.title_lines.len() == 1 && lay.sub_lines.is_empty() {
         c.text_vc(&f.heading, r.title, tx, cy, m.row_title_px, color, title_max);
-        cy
     } else {
         let ink_top = cy - lay.block(t, f) / 2.0;
         let pitch = title_pitch(t);
@@ -1661,17 +1447,6 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
             c.text_top(&f.body, line, tx, st_top, m.sub_px, tone.sub, None);
             st_top += m.sub_pitch;
         }
-        ink_top + (tb - tt) / 2.0
-    };
-    if let Some(tag) = r.tag {
-        let title_w = c.text_width(&f.heading, r.title, m.row_title_px).min(title_room);
-        let x = tx + title_w + m.dp(TAG_GAP);
-        let w = c.text_width(&f.body, tag, m.dp(TAG_PX)) + m.dp(TAG_PAD * 2.0);
-        let h = m.dp(TAG_H);
-        let (stroke, radius) = (m.dp(TAG_STROKE), m.dp(TAG_RADIUS));
-        c.fill_round_rect(x, title_cy - h / 2.0, w, h, radius, tone.value);
-        c.fill_round_rect(x + stroke, title_cy - h / 2.0 + stroke, w - stroke * 2.0, h - stroke * 2.0, radius - stroke, tone.card);
-        c.text_center(&f.body, tag, x + w / 2.0, title_cy, m.dp(TAG_PX), tone.value);
     }
     match r.trail {
         Trail::None => {}
@@ -1690,135 +1465,8 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
             c.text_center(&f.badge, s, bx + bw / 2.0, cy, m.badge_px, t.pal.accent);
         }
         Trail::Check(on) => check_circle(c, t, right - m.inner - m.dp(12.0), cy, on),
-        Trail::Network { locked } => {
-            let round = round_button(t, Rect::new(card_x, top, right - card_x, lay.h));
-            let (rcx, rcy, rr) = (round.x + round.w / 2.0, round.y + round.h / 2.0, round.w / 2.0);
-            c.fill_circle(rcx, rcy, rr, tone.round);
-            let (w, h, sw) = (m.dp(ROUND_MARK_W), m.dp(ROUND_MARK_H), m.dp(ROUND_MARK_STROKE));
-            let x0 = rcx - w / 2.0 + sw / 2.0;
-            let x1 = rcx + w / 2.0 - sw / 2.0;
-            c.line(x0, rcy - h / 2.0 + sw / 2.0, x1, rcy, sw, tone.round_mark);
-            c.line(x1, rcy, x0, rcy + h / 2.0 - sw / 2.0, sw, tone.round_mark);
-            if locked {
-                padlock(c, round.x - m.dp(LOCK_GAP + LOCK_W / 2.0), cy, m.dp(LOCK_H), tone.value);
-            }
-        }
-        Trail::Choice(_) => {
-            let arrows = right - m.dp(UPDOWN_RIGHT);
-            updown(c, t, arrows, cy, tone.updown);
-            lay.draw_value(c, t, f, arrows - m.dp(UPDOWN_W + UPDOWN_VALUE_GAP), cy, tone.value);
-        }
     }
 }
-
-// The arrows after the value of a row that opens a list of choices, as the
-// stock rows draw them, in dp: their right end from the card's, how wide
-// and tall each is, how far apart, their stroke, and the room before them.
-const UPDOWN_RIGHT: f32 = 16.0;
-const UPDOWN_W: f32 = 10.0;
-const UPDOWN_H: f32 = 5.67;
-const UPDOWN_GAP: f32 = 4.0;
-const UPDOWN_STROKE: f32 = 1.6;
-const UPDOWN_VALUE_GAP: f32 = 9.0;
-
-/// The arrow up over the arrow down, their right end at `right`, the pair
-/// centred on `cy`.
-fn updown(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
-    let m = &t.m;
-    let (w, h, gap, sw) = (m.dp(UPDOWN_W), m.dp(UPDOWN_H), m.dp(UPDOWN_GAP), m.dp(UPDOWN_STROKE));
-    let (x0, mid, x1) = (right - w + sw / 2.0, right - w / 2.0, right - sw / 2.0);
-    let (up, down) = (cy - gap / 2.0 - h, cy + gap / 2.0);
-    let (top, foot) = (sw / 2.0, h - sw / 2.0);
-    c.line(x0, up + foot, mid, up + top, sw, color);
-    c.line(mid, up + top, x1, up + foot, sw, color);
-    c.line(x0, down + top, mid, down + foot, sw, color);
-    c.line(mid, down + foot, x1, down + top, sw, color);
-}
-
-// The stock list of choices opened from a row, in dp: how wide it is, how
-// far in from the row's right end and down from its top it opens, its
-// corners, the room above and below its choices, each choice's height,
-// where the words start and how big they are, the tick's centre from the
-// right edge and its stroke, and the deviation of the blur that makes its
-// shadow.
-const CHOICES_W: f32 = 286.0;
-const CHOICES_RIGHT: f32 = 16.7;
-const CHOICES_DROP: f32 = 15.0;
-const CHOICES_RADIUS: f32 = 24.0;
-const CHOICES_PAD: f32 = 8.0;
-const CHOICE_H: f32 = 43.67;
-const CHOICE_TEXT_X: f32 = 20.3;
-const CHOICE_PX: f32 = 16.0;
-const TICK_RIGHT: f32 = 31.0;
-const TICK_STROKE: f32 = 2.0;
-const CHOICES_SHADOW: f32 = 10.7;
-
-/// A list of choices open over the page from `row`, as the stock one
-/// opens: a card lifted off the page, its choices one under another, the
-/// one `chosen` in the accent with a tick, and the one `held` darkened
-/// while a finger holds it. Returns each choice's rect.
-#[allow(clippy::too_many_arguments)]
-pub fn choices(c: &mut Canvas, t: &Theme, f: &Fonts, row: Rect, names: &[&str], chosen: Option<usize>, held: Option<usize>) -> Vec<Rect> {
-    let m = &t.m;
-    let (w, item, pad, r) = (m.dp(CHOICES_W), m.dp(CHOICE_H), m.dp(CHOICES_PAD), m.dp(CHOICES_RADIUS));
-    let (x, y) = (row.x + row.w - m.dp(CHOICES_RIGHT) - w, row.y + m.dp(CHOICES_DROP));
-    let h = pad * 2.0 + item * names.len() as f32;
-    let rects: Vec<Rect> = (0..names.len()).map(|i| Rect::new(x, y + pad + item * i as f32, w, item)).collect();
-    c.shadow_round_rect(x, y, w, h, r, m.dp(CHOICES_SHADOW), t.pal.shadow);
-    let (popup, darker) = (t.pal.popup, over(t.pal.row_press, t.pal.popup));
-    let held = held.map(|i| rects[i]);
-    c.fill_round_rect_graded(x, y, w, h, r, &|fy| match held {
-        Some(b) if fy >= b.y && fy < b.y + b.h => darker,
-        _ => popup,
-    });
-    for (i, (name, at)) in names.iter().zip(&rects).enumerate() {
-        let cy = at.y + at.h / 2.0;
-        let ink = if chosen == Some(i) { t.pal.accent } else { t.pal.text };
-        c.text_vc(&f.heading, name, x + m.dp(CHOICE_TEXT_X), cy, m.dp(CHOICE_PX), ink, None);
-        if chosen == Some(i) {
-            tick(c, t, x + w - m.dp(TICK_RIGHT), cy, t.pal.accent);
-        }
-    }
-    rects
-}
-
-/// The tick beside the choice taken, its ink centred on (`cx`, `cy`).
-fn tick(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, color: Rgba) {
-    let m = &t.m;
-    let at = |dx: f32, dy: f32| (cx + m.dp(dx), cy + m.dp(dy));
-    let (a, b, z) = (at(-5.0, 0.0), at(-1.17, 4.1), at(5.27, -3.83));
-    let sw = m.dp(TICK_STROKE);
-    c.line(a.0, a.1, b.0, b.1, sw, color);
-    c.line(b.0, b.1, z.0, z.1, sw, color);
-}
-
-/// The round button at the end of a WLAN network's row `row`, which opens
-/// the network's details apart from the row.
-pub fn round_button(t: &Theme, row: Rect) -> Rect {
-    let d = t.m.dp(ROUND_D);
-    Rect::new(row.x + row.w - t.m.inner - d, row.y + row.h / 2.0 - d / 2.0, d, d)
-}
-
-// What a WLAN network's row holds, as the stock WLAN page lays it out, in
-// dp: the fan's centre from the card's edge and its reach, where the name
-// starts, the tag after the name, the padlock and the round button.
-const FAN_CX: f32 = 27.3;
-const FAN_R: f32 = 13.5;
-const FAN_TEXT_X: f32 = 54.7;
-const FAN_ROW_H: f32 = 52.2;
-const TAG_PX: f32 = 11.0;
-const TAG_H: f32 = 13.6;
-const TAG_PAD: f32 = 4.0;
-const TAG_GAP: f32 = 5.0;
-const TAG_STROKE: f32 = 0.7;
-const TAG_RADIUS: f32 = 3.5;
-const LOCK_W: f32 = 10.0;
-const LOCK_H: f32 = 11.5;
-const LOCK_GAP: f32 = 16.0;
-const ROUND_D: f32 = 25.3;
-const ROUND_MARK_W: f32 = 4.0;
-const ROUND_MARK_H: f32 = 7.5;
-const ROUND_MARK_STROKE: f32 = 1.7;
 
 /// The tint laid over what the list of pages marks as shown beside it.
 fn active_tint(t: &Theme) -> Rgba {
@@ -2188,22 +1836,6 @@ pub enum Outline {
     Screen,
     Storage,
     Tag,
-    /// An i in a ring: how a network stands.
-    Info,
-    /// A WLAN fan in lines: which generation of Wi-Fi.
-    Wifi,
-    /// A dial: how fast a link is.
-    Speed,
-    /// Bars rising: how strong a signal is.
-    Signal,
-    /// A shield with a keyhole: how a network is protected.
-    Shield,
-    /// A pin: an address.
-    Address,
-    /// A box over two: a network's mask.
-    Mask,
-    /// A router with its antennas.
-    Router,
 }
 
 pub fn outline(c: &mut Canvas, t: &Theme, icon: Outline, cx: f32, cy: f32) {
@@ -2275,171 +1907,7 @@ pub fn outline_in(c: &mut Canvas, t: &Theme, icon: Outline, cx: f32, cy: f32, co
             ring(c, &[(-8.6, 0.0), (-4.3, -5.95), (8.65, -5.95), (8.65, 5.95), (-4.3, 5.95)]);
             c.fill_circle(cx - d(3.3), cy, d(1.6), col);
         }
-        Outline::Info => {
-            c.stroke_circle(cx, cy, d(8.6), sw, col);
-            c.fill_circle(cx, cy - d(3.7), d(1.15), col);
-            seg(c, 0.0, -0.7, 0.0, 4.3);
-        }
-        Outline::Wifi => {
-            let apex = cy + d(5.6);
-            for r in [3.6f32, 6.8, 10.0] {
-                c.stroke_arc(cx, apex, d(r), -135f32.to_radians(), 90f32.to_radians(), sw, col);
-            }
-            c.fill_circle(cx, apex, d(1.25), col);
-        }
-        Outline::Speed => {
-            c.stroke_circle(cx, cy, d(8.6), sw, col);
-            seg(c, 0.0, 1.2, 3.8, -3.4);
-            c.fill_circle(cx, cy + d(1.2), d(1.5), col);
-        }
-        Outline::Signal => {
-            for (k, h) in [3.0f32, 6.4, 9.8, 13.2].into_iter().enumerate() {
-                let x = -6.3 + k as f32 * 4.2;
-                seg(c, x, 6.6, x, 6.6 - h);
-            }
-        }
-        Outline::Shield => {
-            ring(c, &[(0.0, -9.2), (7.6, -6.1), (7.4, 0.6), (5.1, 5.4), (0.0, 9.2), (-5.1, 5.4), (-7.4, 0.6), (-7.6, -6.1)]);
-            c.fill_circle(cx, cy - d(1.3), d(1.5), col);
-            seg(c, 0.0, -1.3, 0.0, 3.0);
-        }
-        Outline::Address => {
-            let (ccy, r) = (cy - d(2.4), d(7.0));
-            let (left, right) = (150f32.to_radians(), 30f32.to_radians());
-            c.stroke_arc(cx, ccy, r, left, 240f32.to_radians(), sw, col);
-            c.line(cx + r * left.cos(), ccy + r * left.sin(), cx, cy + d(9.4), sw, col);
-            c.line(cx + r * right.cos(), ccy + r * right.sin(), cx, cy + d(9.4), sw, col);
-            c.stroke_circle(cx, ccy, d(2.4), sw, col);
-        }
-        Outline::Mask => {
-            boxed(c, -3.6, -9.3, 7.2, 6.2, 1.6);
-            boxed(c, -9.3, 3.1, 7.2, 6.2, 1.6);
-            boxed(c, 2.1, 3.1, 7.2, 6.2, 1.6);
-            seg(c, 0.0, -3.1, 0.0, 0.0);
-            seg(c, -5.7, 0.0, 5.7, 0.0);
-            seg(c, -5.7, 0.0, -5.7, 3.1);
-            seg(c, 5.7, 0.0, 5.7, 3.1);
-        }
-        Outline::Router => {
-            boxed(c, -9.6, -0.6, 19.2, 9.6, 2.6);
-            for x in [-4.2f32, 0.0, 4.2] {
-                seg(c, x, -0.6, x, -8.2);
-            }
-            for x in [-5.0f32, -1.8] {
-                c.fill_circle(cx + d(x), cy + d(4.2), d(1.0), col);
-            }
-        }
     }
-}
-
-/// A box of [`detail_grid`].
-pub struct Detail<'a> {
-    pub icon: Outline,
-    pub title: &'a str,
-    pub value: String,
-}
-
-/// Two-column grid of icon, title and the value under it, as the stock
-/// network details lay them out; a title wraps to its column, and values
-/// keep their own line breaks and wrap to theirs.
-pub fn detail_grid(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, items: &[Detail]) -> f32 {
-    let m = &t.m;
-    let (card_x, right) = (m.margin, m.w as f32 - m.margin);
-    let cols = [card_x + m.inner, card_x + (right - card_x) * 0.5];
-    let widths = [cols[1] - cols[0] - m.inner, right - m.inner - cols[1]];
-    let (to_title, to_value, after, pitch) = (m.dp(30.0), m.dp(23.3), m.dp(44.0), m.dp(18.7));
-    let title_pitch = title_pitch(t);
-    // Each box's title and value, on the lines they take.
-    let cells: Vec<(Vec<String>, Vec<String>)> = items
-        .iter()
-        .enumerate()
-        .map(|(i, d)| {
-            let width = widths[i % 2];
-            let value = d.value.split('\n').flat_map(|l| wrap(c, &f.body, l, m.sub_px, width)).collect();
-            (fitted(c, &f.heading, d.title, m.row_title_px, width), value)
-        })
-        .collect();
-    // How far a box's last line is below the first line of its title.
-    let depth = |(title, value): &(Vec<String>, Vec<String>)| {
-        title_pitch * (title.len() - 1) as f32 + to_value + pitch * value.len().saturating_sub(1) as f32
-    };
-    let mut centres = Vec::new();
-    let mut icy = top + m.dp(28.0);
-    let mut last = icy;
-    for pair in cells.chunks(2) {
-        centres.push(icy);
-        last = icy + to_title + pair.iter().map(depth).fold(to_value, f32::max);
-        icy = last + after;
-    }
-    let bottom = last + to_value;
-    c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
-    for (i, (d, (title, value))) in items.iter().zip(&cells).enumerate() {
-        let (x, icy) = (cols[i % 2], centres[i / 2]);
-        outline_in(c, t, d.icon, x + m.dp(10.0), icy, t.pal.spec_label);
-        let title_cy = icy + to_title;
-        for (k, l) in title.iter().enumerate() {
-            c.text_vc(&f.heading, l, x, title_cy + title_pitch * k as f32, m.row_title_px, t.pal.text, Some(widths[i % 2]));
-        }
-        let value_cy = title_cy + title_pitch * (title.len() - 1) as f32 + to_value;
-        for (k, l) in value.iter().enumerate() {
-            c.text_vc(&f.body, l, x, value_cy + pitch * k as f32, m.sub_px, t.pal.spec_label, None);
-        }
-    }
-    bottom
-}
-
-/// A card of things to know: its heading, then each point after a dot,
-/// its lines kept clear of the dot, as the stock system update page ends.
-pub fn notes(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, heading: &str, points: &[&str]) -> f32 {
-    let m = &t.m;
-    let (card_x, right) = (m.margin, m.w as f32 - m.margin);
-    let x = card_x + m.inner;
-    let px = m.dp(NOTES_PX);
-    let indent = m.dp(NOTES_INDENT);
-    let width = right - m.inner - x - indent;
-    let lines: Vec<Vec<String>> = points.iter().map(|p| wrap(c, &f.body, p, px, width)).collect();
-    // Centre to centre: the heading to the first point and one point to the
-    // next, and a point's lines.
-    let (pad, step, pitch) = (m.dp(NOTES_PAD), m.dp(NOTES_STEP), m.dp(NOTES_PITCH));
-    let mut cy = top + pad;
-    let mut centres = Vec::new();
-    for point in &lines {
-        cy += step;
-        let first = cy;
-        cy += pitch * (point.len().max(1) - 1) as f32;
-        centres.push(first);
-    }
-    let bottom = cy + pad;
-    c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
-    c.text_vc(&f.body, heading, x, top + pad, px, t.pal.text, None);
-    for (point, first) in lines.iter().zip(centres) {
-        c.text_vc(&f.body, "·", x, first, px, t.pal.text, None);
-        for (k, l) in point.iter().enumerate() {
-            c.text_vc(&f.body, l, x + indent, first + pitch * k as f32, px, t.pal.text, None);
-        }
-    }
-    bottom
-}
-
-// The stock system update page's notes, in dp: their text, the room above
-// the heading and below the last line, and the steps between.
-const NOTES_PX: f32 = 15.0;
-const NOTES_INDENT: f32 = 6.7;
-const NOTES_PAD: f32 = 25.0;
-const NOTES_STEP: f32 = 38.0;
-const NOTES_PITCH: f32 = 18.0;
-
-/// [`section`] with a word at its right end that does something, such as
-/// the WLAN page's「刷新」: where the word can be touched.
-pub fn section_action(c: &mut Canvas, t: &Theme, f: &Fonts, prev_bottom: f32, label: &str, action: &str) -> (f32, Rect) {
-    let m = &t.m;
-    let y = section(c, t, f, prev_bottom, label);
-    let ink_top = prev_bottom + m.section_label_top;
-    let w = c.text_width(&f.label, action, m.label_px);
-    let x = m.w as f32 - m.margin - m.inner - w;
-    c.text_top(&f.label, action, x, ink_top, m.label_px, t.pal.accent, None);
-    let reach = m.dp(12.0);
-    (y, Rect::new(x - reach, ink_top - reach, w + reach + m.margin + m.inner, m.label_px + reach * 2.0))
 }
 
 /// Centred lettering with its cap line at `cap_top`, as ink whose colour
@@ -3052,77 +2520,6 @@ mod tests {
     }
 
     #[test]
-    fn the_wlan_fan_lights_as_many_arcs_as_the_signal_and_the_padlock_stands_as_asked() {
-        let (black, white, grey) = (Rgba::rgb(0, 0, 0), Rgba::rgb(255, 255, 255), Rgba::rgb(0, 0, 255));
-        let mut c = Canvas::new(400, 400);
-        c.clear(black);
-        wlan_fan(&mut c, 200.0, 200.0, 150.0, 1, white, grey);
-        let lit = ink_box(&c, Rect::new(0.0, 0.0, 400.0, 400.0), |p| p[0] > 0);
-        let unlit = ink_box(&c, Rect::new(0.0, 0.0, 400.0, 400.0), |p| p[2] > 0 && p[0] == 0);
-        assert!(lit.1 > unlit.1 + 60.0, "only the inner arc is lit: lit from {}, unlit from {}", lit.1, unlit.1);
-        let mut c = Canvas::new(400, 400);
-        c.clear(black);
-        padlock(&mut c, 200.0, 200.0, 300.0, white);
-        let (l, top, right, bottom) = ink_box(&c, Rect::new(0.0, 0.0, 400.0, 400.0), |p| p[0] > 0);
-        assert!(((l + right) / 2.0 - 200.0).abs() <= 2.0 && ((top + bottom) / 2.0 - 200.0).abs() <= 2.0, "the padlock is centred");
-        assert!((bottom - top - 300.0).abs() <= 3.0, "and as tall as asked: {}", bottom - top);
-    }
-
-    #[test]
-    fn the_network_details_icons_stand_in_the_middle_of_their_place() {
-        let t = Theme::light(1200, 2608, 3.0);
-        for icon in [Outline::Info, Outline::Wifi, Outline::Speed, Outline::Signal, Outline::Shield, Outline::Address, Outline::Mask, Outline::Router] {
-            let mut c = Canvas::new(200, 200);
-            c.clear(Rgba::rgb(255, 255, 255));
-            outline_in(&mut c, &t, icon, 100.0, 100.0, Rgba::rgb(0, 0, 0));
-            let (l, top, right, bottom) = ink_box(&c, Rect::new(0.0, 0.0, 200.0, 200.0), |p| p[0] < 200);
-            let (x, y) = ((l + right) / 2.0, (top + bottom) / 2.0);
-            // Within a dp of the place's centre, three pixels a dp.
-            assert!((x - 100.0).abs() <= 3.0 && (y - 100.0).abs() <= 3.0, "{icon:?} centred: ({x}, {y})");
-            assert!(right - l <= 66.0 && bottom - top <= 66.0, "{icon:?} within 22 dp: {}x{}", right - l, bottom - top);
-        }
-    }
-
-    #[test]
-    fn the_network_joined_shows_in_the_status_bar_where_the_stock_one_does() {
-        // The 17 Ultra's bar over its grey page, three pixels a dp, charging:
-        // its fan's ink from 930 to 968 and 59 to 94, its arrows' rows across
-        // 970..979, and the speed's lines from 54 to 71 and 80 to 95, ending
-        // 13 pixels short of the fan.
-        let t = Theme::light(1200, 2608, 3.0);
-        let f = crate::font::bundled();
-        let draw = |mark: WlanMark| {
-            let mut c = Canvas::filled(1200, 160, t.pal.bg);
-            let bar = Bar { clock: "01:27", battery: Some((40, Some(Bolt::Charging))), wlan: Some(mark), data: None, slot: None, temp: None };
-            status_bar(&mut c, &t, &f, &bar, t.pal.status);
-            c
-        };
-        let full = WlanMark { level: 3, receiving: true, sending: true, speed: "7.02".into(), unit: "KB/s" };
-        let c = draw(full);
-        let inked = |p: &[u8]| p[0] < 220;
-        let fan = ink_box(&c, Rect::new(920.0, 40.0, 49.0, 70.0), inked);
-        assert!((fan.0 - 930.0).abs() <= 1.0 && (fan.1 - 59.0).abs() <= 1.0 && (fan.3 - 95.0).abs() <= 1.0, "fan {fan:?}");
-        for row in [85.0, 90.0] {
-            let arrow = ink_box(&c, Rect::new(965.0, row, 20.0, 1.0), |p| p[0] < 200);
-            assert!((arrow.0 - 970.0).abs() <= 1.0 && (arrow.2 - 980.0).abs() <= 1.0, "arrow row {row}: {arrow:?}");
-        }
-        let figures = ink_box(&c, Rect::new(840.0, 45.0, 85.0, 30.0), inked);
-        let unit = ink_box(&c, Rect::new(840.0, 76.0, 85.0, 24.0), inked);
-        assert!((figures.1 - 54.0).abs() <= 1.0 && (figures.3 - 72.0).abs() <= 1.0, "figures {figures:?}");
-        assert!((unit.1 - 80.0).abs() <= 1.0 && (unit.3 - 96.0).abs() <= 1.0, "unit {unit:?}");
-        assert!((fan.0 - figures.2.max(unit.2) - 13.0).abs() <= 1.5, "the speed ends short of the fan: {figures:?} {unit:?}");
-        // A weak signal lights the slice alone, and data going neither way
-        // leaves both arrows dim, in the battery's empty grey.
-        let c = draw(WlanMark { level: 1, receiving: false, sending: false, speed: "0.00".into(), unit: "KB/s" });
-        let dim = over(t.pal.battery.empty, t.pal.bg);
-        let at = |x: u32, y: u32| Rgba::rgb(c.data[((y * 1200 + x) * 4) as usize], c.data[((y * 1200 + x) * 4 + 1) as usize], c.data[((y * 1200 + x) * 4 + 2) as usize]);
-        assert_eq!(at(954, 62), dim, "the outer arc");
-        assert_eq!(at(954, 75), dim, "the inner arc");
-        assert_eq!(at(954, 88), t.pal.status, "the slice");
-        assert_eq!((at(975, 84), at(975, 91)), (dim, dim), "the arrows");
-    }
-
-    #[test]
     fn the_marks_stand_in_the_stock_order_and_spacing_left_of_the_battery() {
         // On the 17 Ultra's bar, three pixels a dp, the stock network speed
         // stands 13 pixels short of the next mark, and so does each mark of
@@ -3130,8 +2527,7 @@ mod tests {
         let t = Theme::dark(1200, 2608, 3.0);
         let f = crate::font::bundled();
         let mut c = Canvas::filled(1200, 160, t.pal.bg);
-        let wlan = Some(WlanMark { level: 3, receiving: true, sending: true, speed: "0.00".into(), unit: "KB/s" });
-        let bar = Bar { clock: "01:27", battery: Some((40, None)), wlan, data: Some(false), slot: Some("B"), temp: Some(362) };
+        let bar = Bar { clock: "01:27", battery: Some((40, None)), data: Some(false), slot: Some("B"), temp: Some(362) };
         status_bar(&mut c, &t, &f, &bar, t.pal.status);
         // Runs of inked columns on the bar's right half, those a few pixels
         // apart taken as one mark.
@@ -3143,8 +2539,8 @@ mod tests {
                 _ => marks.push((x, x + 1)),
             }
         }
-        assert_eq!(marks.len(), 6, "speed, temperature, badge, lock, fan and battery: {marks:?}");
-        for k in 0..4 {
+        assert_eq!(marks.len(), 4, "temperature, badge, lock and battery: {marks:?}");
+        for k in 0..marks.len() - 1 {
             let gap = marks[k + 1].0 - marks[k].1;
             assert!((gap as i32 - 13).abs() <= 1, "mark {k} stands 13 pixels short of the next: {marks:?}");
         }
@@ -3203,7 +2599,7 @@ mod tests {
         let f = crate::font::bundled();
         let draw = |kind| {
             let mut c = Canvas::filled(1200, 160, Rgba::rgb(0, 0, 0));
-            let bar = Bar { clock: "01:27", battery: Some((64, Some(kind))), wlan: None, data: None, slot: None, temp: None };
+            let bar = Bar { clock: "01:27", battery: Some((64, Some(kind))), data: None, slot: None, temp: None };
             status_bar(&mut c, &t, &f, &bar, t.pal.status);
             c
         };
@@ -3224,31 +2620,6 @@ mod tests {
         let ink = ink_box(&plain, Rect::new(1064.0, 40.0, 36.0, 80.0), |p| cover(p) > 0.25);
         assert!(ink.0 >= 1068.0 && ink.2 <= 1092.0 && ((ink.1 + ink.3) / 2.0 - t.m.status_cy).abs() <= 1.0, "in the same box: {ink:?}");
         assert_eq!(steps(&plain).len(), 1, "one step while the charger charges as it may");
-    }
-
-    #[test]
-    fn a_list_of_choices_opens_where_the_stock_one_does_and_ticks_the_one_taken() {
-        // The 17 Ultra, three pixels a dp: its row of protections spans
-        // 621 to 797, the arrows after its value 1086..1116 by 685..731,
-        // and its list 256..1114 from 666, the tick 1003..1040 by 741..771.
-        let t = Theme::light(1200, 2608, 3.0);
-        let f = crate::font::bundled();
-        let mut c = Canvas::filled(1200, 2608, t.pal.bg);
-        let rows = list(&mut c, &t, &f, 621.0, &[Row::new("安全性").trail(Trail::Choice("无"))]);
-        let row = rows.rows[0];
-        let arrows = ink_box(&c, Rect::new(1070.0, row.y + 55.0, 55.0, row.h - 110.0), |p| p[0] < 252);
-        let (cy, w, h) = ((arrows.1 + arrows.3) / 2.0, arrows.2 - arrows.0, arrows.3 - arrows.1);
-        assert!((arrows.2 - 1116.0).abs() <= 1.0 && (w - 30.0).abs() <= 1.5 && (h - 46.0).abs() <= 1.5, "arrows {arrows:?}");
-        assert!((cy - (row.y + row.h / 2.0)).abs() <= 1.0, "the arrows centred on the row: {cy}");
-        let stock = Rect::new(36.0, 621.0, 1128.0, 176.0);
-        let picks = choices(&mut c, &t, &f, stock, &["无", "WPA/WPA2-Personal", "WPA3-Personal"], Some(0), None);
-        let (first, last) = (picks[0], picks[2]);
-        assert!((first.x - 256.0).abs() <= 0.5 && (first.x + first.w - 1114.0).abs() <= 0.5, "across {}..{}", first.x, first.x + first.w);
-        assert!((first.y - 690.0).abs() <= 0.5 && (last.y + last.h - 1083.0).abs() <= 0.5, "down {}..{}", first.y, last.y + last.h);
-        let tick = ink_box(&c, Rect::new(990.0, first.y, 60.0, first.h), |p| p[2] > 200 && p[0] < 150);
-        let centre = ((tick.0 + tick.2) / 2.0, (tick.1 + tick.3) / 2.0);
-        assert!((centre.0 - 1021.4).abs() <= 1.5 && (centre.1 - 755.9).abs() <= 1.5, "the tick centred where the stock one is: {centre:?}");
-        assert!((tick.2 - tick.0 - 37.0).abs() <= 2.0 && (tick.3 - tick.1 - 30.0).abs() <= 2.0, "and as big: {tick:?}");
     }
 
     #[test]
@@ -3444,9 +2815,6 @@ mod tests {
         let name = "OTA_ishtar_OS3.0.305.0.WMACNXM_20260412_full_package_signed_for_recovery_install.zip";
         let file = layout(&c, &t, &f, &Row::new(name));
         assert_eq!((file.title_lines.as_slice(), file.h), ([name.to_string()].as_slice(), t.m.row_h));
-        // A network's name stays beside its fan, whatever it is called.
-        let network = layout(&c, &t, &f, &Row::new("The network of the house at the end of the long road").fan(2).trail(Trail::Network { locked: true }));
-        assert_eq!(network.title_lines.len(), 1);
     }
 
     #[test]
@@ -3512,7 +2880,7 @@ mod tests {
         for l in Lang::ALL {
             let file: toml::Table = std::fs::read_to_string(locales.join(format!("{}.toml", l.tag()))).unwrap().parse().unwrap();
             let enters =
-                [texts::page::DECRYPT, texts::wlan::CONNECT, texts::common::DONE, texts::search::SEARCH, texts::keyboard::ENTER, texts::keyboard::NEW_LINE];
+                [texts::page::DECRYPT, texts::common::DONE, texts::search::SEARCH, texts::keyboard::ENTER, texts::keyboard::NEW_LINE];
             for enter in enters {
                 keyboard(&mut c, &t, &f, l, 1000.0, Layer::Letters, None, l.pick(enter));
             }

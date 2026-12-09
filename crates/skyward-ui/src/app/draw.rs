@@ -6,14 +6,13 @@ use super::*;
 
 impl App {
     /// What the status bar shows, its clock reading `clock`: the battery,
-    /// the network joined, the data partition's lock, the slot the system
+    /// the data partition's lock, the slot the system
     /// runs from, and the battery's temperature.
     pub fn bar<'a>(&self, clock: &'a str, info: &DeviceInfo) -> Bar<'a> {
         let battery = info.battery.as_ref();
         Bar {
             clock,
             battery: battery.map(|b| (b.level, b.charging().then_some(if b.quick { Bolt::Quick } else { Bolt::Charging }))),
-            wlan: self.wlan_mark(),
             data: match self.state.data {
                 Data::Erased => None,
                 Data::Open => Some(true),
@@ -781,7 +780,6 @@ mod tests {
             Screen::TimeZones(Region::Asia),
             Screen::Logs,
             Screen::Update,
-            Screen::SkywardUpdate,
             Screen::License,
             Screen::FontLicense,
             Screen::Slot,

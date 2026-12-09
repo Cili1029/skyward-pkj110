@@ -9,13 +9,10 @@ use crate::package_state;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
-use crate::secure;
 use crate::services;
 use crate::settings;
 use crate::systems;
-use crate::updates;
 use crate::wipe::{self, Eraser, Step};
-use crate::wlan;
 use anyhow::{anyhow, ensure, Context, Result};
 use skyward_block::fsck::Fixed;
 use skyward_block::{fstab, mount, probe};
@@ -29,17 +26,13 @@ use skyward_sys::control::{Control, Request};
 use skyward_sys::Power;
 use skyward_files::Ownership;
 use skyward_block::usb::{self, Drive};
-use skyward_net::download::{self, Failure};
-use skyward_net::http::Servers;
-use skyward_net::release::{Installed, Release, Unanswered};
-use skyward_net::wlan::{Power as WlanPower, Stage as Joining, Wlan};
 use skyward_sys::sleep::{Sleeper, Slept};
 use skyward_sys::uevent;
 use skyward_systems::Who;
 use skyward_ui::app::{
-    App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FastbootReturn,
-    FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UnlockFailure, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
+    App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, Effect, EraseStop, FastbootReturn,
+    FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
+    RenameRefused, Screen, Shot, Target, UnlockFailure, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
@@ -52,7 +45,6 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long init may take to hand the USB port to another function: the
@@ -1059,53 +1051,6 @@ fn install_options(cfg: &DeviceConfig, app: &App) -> Options {
     }
 }
 
-/// How often the WLAN page scans while it shows.
-const SCAN_EVERY: Duration = Duration::from_secs(10);
-
-fn wlan_worker(w: &Option<wlan::Worker>) -> Result<&wlan::Worker> {
-    w.as_ref().context("the phone's WLAN is not brought up")
-}
-
-/// The installed system, as the update server is told of it.
-fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Installed> {
-    let slot = info.slot.context("only an A/B phone is updated")?;
-    let props = skyward_info::installed_props(slot)?;
-    let prop = |name: &str| props.get(name).cloned().with_context(|| format!("the installed system says no {name}"));
-    Ok(Installed {
-        device: prop("ro.product.mod_device")?,
-        version: prop(&cfg.device.os_version_prop)?,
-        android: prop("ro.build.version.release")?,
-        unlocked: skyward_block::boot_param("androidboot.flash.locked")?.as_deref() == Some("0"),
-    })
-}
-
-/// Where `release`'s full package is downloaded to.
-fn downloaded(release: &Release) -> PathBuf {
-    Path::new(skyward_crypto::data::SDCARD).join(DOWNLOADS).join(&release.name)
-}
-
-/// What internal storage holds of `release`'s full package; nothing while it
-/// cannot be read.
-fn have(app: &App, release: &Release) -> Have {
-    if !app.state.data.storage_open() {
-        return Have::Nothing;
-    }
-    let path = downloaded(release);
-    let size = |p: &Path| match fs::metadata(p) {
-        Ok(m) => Some(m.len()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            let _ = skyward_sys::kmsg(&format!("read {}: {e}", p.display()));
-            None
-        }
-    };
-    match (size(&path), size(&download::partial(&path))) {
-        (Some(whole), _) => Have::Whole(whole),
-        (None, Some(part)) => Have::Part(part),
-        (None, None) => Have::Nothing,
-    }
-}
-
 /// Wait until a device, the installer or the recovery socket has something,
 /// or `timeout_ms` passes.
 fn wait(fds: &[i32], timeout_ms: i32) -> Result<()> {
@@ -1248,17 +1193,6 @@ struct Pages<'a> {
     switch_asked: bool,
     /// A switch went through and the phone is restarting into the system.
     switched: bool,
-    /// The DNS servers the network joined gave, for looking names up.
-    servers: Servers,
-    /// The WLAN, on a phone whose driver the recovery brings up.
-    wlan: Option<wlan::Worker>,
-    scanned_at: Instant,
-    /// Asking the update server, and downloading the full package.
-    checker: Option<updates::Worker>,
-    downloader: Option<updates::Worker>,
-    /// Asking GitHub for Skyward's newest release, and updating to it.
-    skyward_checker: Option<updates::Worker>,
-    skyward_updater: Option<updates::Worker>,
     /// The terminal page's shell, from when the page first asks for one.
     shell: Option<pty::Shell>,
     /// The USB drive plugged in, looked for each second.
@@ -1465,13 +1399,6 @@ impl<'a> Pages<'a> {
             systems_worker,
             switch_asked: false,
             switched: false,
-            servers: Arc::new(Mutex::new(Vec::new())),
-            wlan: None,
-            scanned_at: Instant::now(),
-            checker: None,
-            downloader: None,
-            skyward_checker: None,
-            skyward_updater: None,
             shell: None,
             plugged: None,
             seen: None,
@@ -1480,7 +1407,7 @@ impl<'a> Pages<'a> {
     }
 
     /// Start the work the request in misc asks for, take up what an earlier
-    /// start left under way, and bring the port and the WLAN to where the
+    /// start left under way, and bring the USB port to where the
     /// pages start from.
     fn begin(&mut self) -> Result<()> {
         let cfg = self.cfg;
@@ -1584,19 +1511,6 @@ impl<'a> Pages<'a> {
             }
             self.app.set_update(standing);
         }
-        // The WLAN starts off. Without the bundle of the vendor interface's
-        // libraries the supplicant does not start, and the WLAN page says why.
-        if let Some(w) = &cfg.wlan {
-            self.app.state.wlan = Some(Wlan::default());
-            let modules = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
-            let libraries = secure::libraries().unwrap_or_else(|e| {
-                let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
-                None
-            });
-            self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
-        }
-        self.scanned_at = Instant::now();
-        self.app.state.update_server = cfg.update.is_some();
         self.drive_at = Instant::now();
         Ok(())
     }
@@ -1660,10 +1574,7 @@ impl<'a> Pages<'a> {
         self.backup_told(now);
         self.merge_told(now)?;
         self.systems_told(now)?;
-        self.wlan_told()?;
         self.keep_settings(now)?;
-        self.updates_told(now)?;
-        self.skyward_told(now)?;
         self.decrypt_told(now)?;
         self.shell_told()?;
         self.take_in(drive_told, now)?;
@@ -1843,21 +1754,6 @@ impl<'a> Pages<'a> {
         if let Some(p) = &self.part_worker {
             fds.push(p.fd());
         }
-        if let Some(w) = &self.wlan {
-            fds.push(w.fd());
-        }
-        if let Some(c) = &self.checker {
-            fds.push(c.fd());
-        }
-        if let Some(d) = &self.downloader {
-            fds.push(d.fd());
-        }
-        if let Some(c) = &self.skyward_checker {
-            fds.push(c.fd());
-        }
-        if let Some(u) = &self.skyward_updater {
-            fds.push(u.fd());
-        }
         if let Some(s) = &self.systems_worker {
             fds.push(s.fd());
         }
@@ -1867,8 +1763,7 @@ impl<'a> Pages<'a> {
 
     /// Whether the phone may sleep. With the display off, it sleeps unless
     /// something needs it awake: work under way, fastboot or sideload, a
-    /// restart on its way, a command running in the terminal, a network
-    /// being joined, the battery read after a uevent, or a computer on the
+    /// restart on its way, a command running in the terminal, the battery read after a uevent, or a computer on the
     /// USB port, whose adb and file transfer stay up.
     fn may_sleep(&self) -> Result<bool> {
         let systems_busy = self.systems_worker.as_ref().is_some_and(systems::Worker::busy);
@@ -1880,12 +1775,7 @@ impl<'a> Pages<'a> {
             || self.merger.is_some()
             || self.decryptor.is_some()
             || self.part_worker.is_some()
-            || self.checker.is_some()
-            || self.downloader.is_some()
-            || self.skyward_checker.is_some()
-            || self.skyward_updater.is_some()
             || systems_busy;
-        let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
         let running = match &self.shell {
             Some(sh) => !sh.waiting()?,
             None => false,
@@ -1895,7 +1785,6 @@ impl<'a> Pages<'a> {
             && !self.fastboot
             && !self.sideloading
             && self.leave_at.is_none()
-            && !joining
             && !running
             && self.asked.is_none()
             && usb_link()? != UsbLink::Connected)
@@ -2246,25 +2135,6 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// What the WLAN told; its page scans again now and then while it
-    /// shows, as the stock settings do.
-    fn wlan_told(&mut self) -> Result<()> {
-        if let Some((told, traffic)) = self.wlan.as_ref().map(wlan::Worker::told) {
-            if let Some(w) = told {
-                self.app.set_wlan(w);
-            }
-            if let Some(t) = traffic {
-                self.app.set_traffic(t);
-            }
-        }
-        let wlan_on = self.app.state.wlan.as_ref().is_some_and(|w| w.power == WlanPower::On);
-        if self.app.screen() == Screen::Wlan && wlan_on && self.scanned_at.elapsed() >= SCAN_EVERY {
-            self.scanned_at = Instant::now();
-            wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
-        }
-        Ok(())
-    }
-
     fn app_thaw_idle(&self) -> Result<()> {
         // Opening the list may finish recovering an interrupted write.
         ensure!(
@@ -2306,96 +2176,6 @@ impl Pages<'_> {
                     self.keeper.failed();
                 }
             }
-        }
-        Ok(())
-    }
-
-    /// What asking the update server, and downloading the system's full
-    /// package, told.
-    fn updates_told(&mut self, now: u64) -> Result<()> {
-        let told = self.checker.as_ref().map(updates::Worker::events).unwrap_or_default();
-        let mut checked = false;
-        for ev in told {
-            let updates::Event::Checked(answer) = ev else { unreachable!("asking the server downloads nothing") };
-            let have = match &answer {
-                Ok(Some(release)) => have(&self.app, release),
-                _ => Have::Nothing,
-            };
-            self.app.update_checked(answer, have);
-            checked = true;
-        }
-        if checked {
-            self.checker = None;
-        }
-        let told = self.downloader.as_ref().map(updates::Worker::events).unwrap_or_default();
-        let mut fetched = false;
-        for ev in told {
-            match ev {
-                updates::Event::Progress(progress, rate) => self.app.download_progress(progress, rate),
-                updates::Event::Ended(end) => {
-                    let release = self.app.state.newest().context("a download is of the newest system")?.clone();
-                    let end = match end {
-                        updates::End::Downloaded => DownloadEnd::Downloaded,
-                        updates::End::Stopped => DownloadEnd::Stopped,
-                        updates::End::Failed(why) => DownloadEnd::Failed(why),
-                        updates::End::Updated(_) | updates::End::NotWritten(_) | updates::End::WriteFailed(..) => {
-                            unreachable!("a system's full package is only downloaded")
-                        }
-                    };
-                    skyward_sys::kmsg(&format!("downloading {} ended: {end:?}", release.name))?;
-                    let have = have(&self.app, &release);
-                    self.app.download_ended(end, have, now);
-                    fetched = true;
-                }
-                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Writing { .. } => {
-                    unreachable!("a download asks nothing of its own, and writes nothing")
-                }
-            }
-        }
-        if fetched {
-            self.downloader = None;
-        }
-        Ok(())
-    }
-
-    /// What asking GitHub for Skyward's newest release, and updating to it,
-    /// told.
-    fn skyward_told(&mut self, now: u64) -> Result<()> {
-        let told = self.skyward_checker.as_ref().map(updates::Worker::events).unwrap_or_default();
-        let mut asked = false;
-        for ev in told {
-            let updates::Event::SkywardChecked(answer) = ev else { unreachable!("asking GitHub downloads nothing") };
-            skyward_sys::kmsg(&format!("GitHub told of Skyward's newest release: {answer:?}"))?;
-            self.app.skyward_checked(answer);
-            asked = true;
-        }
-        if asked {
-            self.skyward_checker = None;
-        }
-        let told = self.skyward_updater.as_ref().map(updates::Worker::events).unwrap_or_default();
-        let mut updated = false;
-        for ev in told {
-            match ev {
-                updates::Event::Progress(progress, rate) => self.app.skyward_progress(SkywardStage::Download(progress), rate),
-                updates::Event::Writing { done, total } => self.app.skyward_progress(SkywardStage::Write { done, total }, 0),
-                updates::Event::Ended(end) => {
-                    let end = match end {
-                        updates::End::Updated(slots) => SkywardEnd::Updated(slots),
-                        updates::End::Stopped => SkywardEnd::Stopped,
-                        updates::End::Failed(why) => SkywardEnd::Download(why),
-                        updates::End::NotWritten(why) => SkywardEnd::NotWritten(why),
-                        updates::End::WriteFailed(slots, why) => SkywardEnd::WriteFailed(slots, why),
-                        updates::End::Downloaded => unreachable!("Skyward's build is written once it is downloaded"),
-                    };
-                    skyward_sys::kmsg(&format!("updating Skyward ended: {end:?}"))?;
-                    self.app.skyward_ended(end, now);
-                    updated = true;
-                }
-                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) => unreachable!("an update asks nothing of its own"),
-            }
-        }
-        if updated {
-            self.skyward_updater = None;
         }
         Ok(())
     }
@@ -2559,7 +2339,6 @@ impl Pages<'_> {
     /// Do what a page asks for, and give what the pages ask for in answer
     /// to it.
     fn effect(&mut self, fx: Effect, now: u64) -> Result<Vec<Effect>> {
-        let cfg = self.cfg;
         match fx {
             // Leaving is the user's answer to whatever the request
             // still kept in misc asked.
@@ -2703,36 +2482,6 @@ impl Pages<'_> {
                 skyward_sys::kmsg("merging the update, as the update page asked")?;
                 self.merger = Some(merge::Merger::start(slot, true)?);
             }
-            Effect::Wlan(on) => wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off }),
-            Effect::ScanWlan => {
-                self.scanned_at = Instant::now();
-                wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
-            }
-            Effect::JoinWlan { ssid, name, security, password } => {
-                wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0 })
-            }
-            Effect::LeaveWlan => wlan_worker(&self.wlan)?.send(wlan::Command::Leave),
-            Effect::CheckUpdate => self.check_update()?,
-            Effect::Download(release) => self.download(release, now)?,
-            Effect::StopDownload => self.downloader.as_ref().context("there is no download to stop")?.stop(),
-            Effect::CheckSkyward => {
-                ensure!(self.skyward_checker.is_none(), "GitHub is being asked already");
-                let probe = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
-                let task = updates::Task::CheckSkyward { probe, codename: cfg.device.codename.clone() };
-                self.skyward_checker = Some(updates::Worker::start(task, self.servers.clone())?);
-            }
-            // The zip goes into the recovery's own folder, which is
-            // in memory, before its image goes into the recovery
-            // partitions.
-            Effect::UpdateSkyward(build) => {
-                ensure!(self.skyward_updater.is_none(), "Skyward is being updated already");
-                ensure!(self.installer.is_none(), "an installer is running already");
-                skyward_sys::kmsg(&format!("updating Skyward to {}", build.name))?;
-                let path = Path::new(skyward_sys::RUN).join(&build.name);
-                let task = updates::Task::UpdateSkyward { build, codename: cfg.device.codename.clone(), path };
-                self.skyward_updater = Some(updates::Worker::start(task, self.servers.clone())?);
-            }
-            Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
             // Logs that cannot be saved are the page's to report;
             // the recovery carries on.
             Effect::ExportLogs { recovery, kernel, storage } => {
@@ -3043,39 +2792,6 @@ impl Pages<'_> {
         };
         self.backuper = Some(backup::Worker::start(backup::Task::Restore(task))?);
         self.app.backup_started(true, place, true);
-        Ok(())
-    }
-
-    /// Ask the update server for the newest system. What the installed
-    /// system is called is the page's to report when it cannot be read.
-    fn check_update(&mut self) -> Result<()> {
-        ensure!(self.checker.is_none(), "the update server is being asked already");
-        let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
-        let probe = self.cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
-        match installed(self.cfg, &self.info) {
-            Ok(installed) => {
-                self.checker = Some(updates::Worker::start(updates::Task::Check { server, probe, installed }, self.servers.clone())?)
-            }
-            Err(e) => self.app.update_checked(Err(Unanswered::Failed(format!("{e:#}"))), Have::Nothing),
-        }
-        Ok(())
-    }
-
-    /// Download `release`'s full package into internal storage.
-    fn download(&mut self, release: Release, now: u64) -> Result<()> {
-        ensure!(self.downloader.is_none(), "the full package is being downloaded already");
-        let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
-        let path = downloaded(&release);
-        match installed(self.cfg, &self.info) {
-            Ok(installed) => {
-                let task = updates::Task::Download { server, installed, release, path };
-                self.downloader = Some(updates::Worker::start(task, self.servers.clone())?);
-            }
-            Err(e) => {
-                let have = have(&self.app, &release);
-                self.app.download_ended(DownloadEnd::Failed(Failure::Other(format!("{e:#}"))), have, now);
-            }
-        }
         Ok(())
     }
 

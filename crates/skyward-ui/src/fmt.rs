@@ -10,11 +10,6 @@ use jiff::Timestamp;
 use skyward_info::{Battery, Charge, Cpu, PatchLevel, Storage};
 use skyward_install::ota::Trouble;
 use skyward_install::{Failure, ImageKind, Place as FlashPlace, Ramdisk, Refusal, Target as FlashTarget};
-use skyward_net::download::Failure as DownloadFailure;
-use skyward_net::reach::Reach;
-use skyward_net::release::Unanswered;
-use skyward_net::supplicant::Security;
-use skyward_net::wlan::{Bands, Joined, Power, Stage as WlanStage, Wlan};
 use skyward_vab::{Hold, Slot, SnapshotState, Standing};
 use std::sync::OnceLock;
 
@@ -917,154 +912,6 @@ pub fn failure(l: Lang, f: &Failure, source: Source) -> (String, Option<String>)
     }
 }
 
-/// How many of a WLAN fan's three arcs a signal of `dbm` lights.
-pub fn signal_level(dbm: i32) -> u8 {
-    match dbm {
-        d if d >= -60 => 3,
-        d if d >= -70 => 2,
-        d if d >= -80 => 1,
-        _ => 0,
-    }
-}
-
-/// How fast data goes, `bytes` a second, as the stock status bar writes it
-/// over its unit: in KB/s up to 999 and in MB/s past that, to three
-/// figures, two of them after the point below 10 and one below 100.
-pub fn speed(bytes: u64) -> (String, &'static str) {
-    let kb = bytes as f64 / 1024.0;
-    let (v, unit) = if kb < 999.5 { (kb, "KB/s") } else { (kb / 1024.0, "MB/s") };
-    let figures = if v < 9.995 {
-        format!("{v:.2}")
-    } else if v < 99.95 {
-        format!("{v:.1}")
-    } else {
-        format!("{v:.0}")
-    };
-    (figures, unit)
-}
-
-/// A signal's strength in words, as the stock network details say it.
-pub fn signal(l: Lang, dbm: i32) -> &'static str {
-    l.pick(match signal_level(dbm) {
-        3 => texts::wlan::signal::EXCELLENT,
-        2 => texts::wlan::signal::GOOD,
-        1 => texts::wlan::signal::FAIR,
-        _ => texts::wlan::signal::WEAK,
-    })
-}
-
-/// The bands a network is on, as the tag after its name: none for 2.4 GHz
-/// alone, as the stock WLAN page shows it.
-pub fn band_tag(b: Bands) -> Option<String> {
-    let names: Vec<&str> = [(b.ghz2, "2.4G"), (b.ghz5, "5G"), (b.ghz6, "6G")].into_iter().filter_map(|(on, n)| on.then_some(n)).collect();
-    (names != ["2.4G"] && !names.is_empty()).then(|| names.join("/"))
-}
-
-/// The bands a network is on, in full.
-pub fn bands(l: Lang, b: Bands) -> String {
-    list(l, [(b.ghz2, "2.4 GHz"), (b.ghz5, "5 GHz"), (b.ghz6, "6 GHz")].into_iter().filter_map(|(on, n)| on.then_some(n)))
-}
-
-/// A generation of Wi-Fi, as the stock network details say it.
-pub fn generation(l: Lang, n: u8) -> String {
-    texts::wlan::generation(l, n)
-}
-
-/// How a network is protected, as the system's network details name it.
-pub fn security(l: Lang, s: Security) -> &'static str {
-    match s {
-        Security::Open => l.pick(texts::wlan::security::NONE),
-        Security::Owe => l.pick(texts::wlan::security::ENHANCED_OPEN),
-        Security::Wep => "WEP",
-        Security::Psk => "WPA/WPA2-Personal",
-        Security::Sae => "WPA3-Personal",
-        Security::PskSae => "WPA2/WPA3-Personal",
-        Security::Enterprise => "WPA/WPA2-Enterprise",
-    }
-}
-
-/// What the home page says beside its WLAN entry: the network joined, or
-/// how the WLAN stands.
-pub fn wlan_value(l: Lang, w: &Wlan) -> &str {
-    match (&w.power, &w.joined) {
-        (Power::Off | Power::Failed(_), _) => l.pick(texts::wlan::OFF),
-        (Power::Starting, _) => l.pick(texts::wlan::TURNING_ON),
-        (Power::On, Some(Joined { stage: WlanStage::Connected(_), name, .. })) => name,
-        (Power::On, Some(_)) => l.pick(texts::wlan::CONNECTING),
-        (Power::On, None) => l.pick(texts::wlan::NOT_CONNECTED),
-    }
-}
-
-/// How joining the network chosen goes, under its name; joined, how far it
-/// reaches, as the system's WLAN page says it.
-pub fn joining(l: Lang, stage: &WlanStage) -> &'static str {
-    use texts::wlan::joining;
-    l.pick(match stage {
-        WlanStage::Joining => texts::wlan::CONNECTING,
-        WlanStage::Addressing => joining::GETTING_ADDRESS,
-        WlanStage::Connected(link) => match link.reach {
-            Some(Reach::Login(_)) => joining::SIGN_IN_REQUIRED,
-            Some(Reach::Offline(_)) => joining::NO_INTERNET,
-            Some(Reach::Online) | None => joining::CONNECTED,
-        },
-        WlanStage::WrongPassword => joining::WRONG_PASSWORD,
-        WlanStage::NotFound => joining::NOT_FOUND,
-        WlanStage::Failed => joining::FAILED,
-        WlanStage::NoAddress(_) => joining::NO_ADDRESS,
-    })
-}
-
-/// What the WLAN page says under the network joined of how far it reaches,
-/// where it reaches short of the internet: a network that wants a login in
-/// a browser first is left to a recovery that has no browser to log in
-/// with.
-pub fn reach(l: Lang, reach: &Reach) -> Option<String> {
-    match reach {
-        Reach::Online => None,
-        Reach::Login(_) => Some(l.pick(texts::wlan::NEEDS_LOGIN).into()),
-        Reach::Offline(why) => Some(texts::wlan::offline(l, why)),
-    }
-}
-
-/// Why the update server gave no answer, as the update page says it.
-pub fn unanswered(l: Lang, why: &Unanswered) -> String {
-    match why {
-        Unanswered::Login => l.pick(texts::update::unanswered::LOGIN).into(),
-        Unanswered::Offline(why) => texts::update::unanswered::offline(l, why),
-        Unanswered::Failed(why) => texts::update::unanswered::failed(l, why),
-    }
-}
-
-/// A size the update server gives, such as 7.1G, with its unit spelled
-/// out; one in another form shows as it came.
-pub fn package_size(size: &str) -> String {
-    match size.char_indices().last() {
-        Some((at, unit @ ('K' | 'M' | 'G' | 'T'))) if size[..at].parse::<f64>().is_ok() => format!("{} {unit}B", &size[..at]),
-        _ => size.to_string(),
-    }
-}
-
-/// Why downloading the full package did not end with it whole.
-pub fn download_failure(l: Lang, f: &DownloadFailure) -> String {
-    match f {
-        DownloadFailure::NoRoom { needed, free } => texts::download::failed::no_room(l, file_size(*needed), file_size(*free)),
-        DownloadFailure::Damaged => l.pick(texts::download::failed::DAMAGED).into(),
-        DownloadFailure::Changed => l.pick(texts::download::failed::CHANGED).into(),
-        DownloadFailure::Other(why) => texts::download::failed::other(l, why),
-    }
-}
-
-/// Why downloading Skyward's build did not end with it whole. It goes into
-/// the recovery's own folder, which is in memory.
-pub fn skyward_download_failure(l: Lang, f: &DownloadFailure) -> String {
-    match f {
-        DownloadFailure::NoRoom { needed, free } => texts::download::failed::no_memory(l, file_size(*needed), file_size(*free)),
-        DownloadFailure::Damaged => l.pick(texts::download::failed::SKYWARD_DAMAGED).into(),
-        DownloadFailure::Changed => unreachable!("GitHub is not asked again where a build is"),
-        DownloadFailure::Other(why) => texts::download::failed::other(l, why),
-    }
-}
-
 /// How the terminal page's shell ended.
 pub fn term_end(l: Lang, end: &TermEnd) -> String {
     match end {
@@ -1449,8 +1296,6 @@ mod tests {
     fn an_english_list_names_what_follows_the_first_as_a_sentence_does() {
         assert_eq!(list(Lang::En, ["ART cache", "App data", "Logs"]), "ART cache, app data, logs", "a word in capitals stays so");
         assert_eq!(list(HANS, ["ART 缓存", "应用数据"]), "ART 缓存、应用数据");
-        assert_eq!(bands(Lang::En, Bands { ghz2: true, ghz5: true, ghz6: false }), "2.4 GHz, 5 GHz");
-        assert_eq!(bands(HANS, Bands { ghz2: true, ghz5: true, ghz6: true }), "2.4 GHz、5 GHz、6 GHz");
     }
 
     #[test]
@@ -1562,55 +1407,6 @@ mod tests {
         );
         assert_eq!(update(HANS, &installed, None).1.unwrap(), "从槽位 A 启动新系统后将自动合并", "the boot control could not tell");
         assert_eq!(update(Lang::En, &installed, Some(Slot::A)).1.unwrap(), "After a reboot the new system starts from slot A, and merges once it has started");
-    }
-
-    #[test]
-    fn a_speed_is_written_to_three_figures_over_its_unit() {
-        let s = |bytes| {
-            let (figures, unit) = speed(bytes);
-            format!("{figures} {unit}")
-        };
-        // As the 17 Ultra's status bar showed slow ones.
-        assert_eq!(s(0), "0.00 KB/s");
-        assert_eq!(s(61), "0.06 KB/s");
-        assert_eq!(s(7188), "7.02 KB/s");
-        assert_eq!(s(12_800), "12.5 KB/s");
-        assert_eq!(s(512_000), "500 KB/s");
-        assert_eq!(s(1_023_000), "999 KB/s");
-        assert_eq!(s(1_024_000), "0.98 MB/s", "past 999 KB/s the unit grows");
-        assert_eq!(s(42_772_090), "40.8 MB/s");
-    }
-
-    #[test]
-    fn a_network_short_of_the_internet_says_how_and_what_is_left_to_do() {
-        use std::net::Ipv4Addr;
-        let joined = |reach: Option<Reach>| {
-            WlanStage::Connected(skyward_net::wlan::Link {
-                address: Ipv4Addr::new(192, 168, 72, 76),
-                mask: Ipv4Addr::new(255, 255, 240, 0),
-                router: Some(Ipv4Addr::new(192, 168, 64, 254)),
-                dns: vec![Ipv4Addr::new(119, 29, 29, 29)],
-                signal: -52,
-                frequency: 5745,
-                speed: None,
-                generation: None,
-                mac: "02:00:00:00:00:05".into(),
-                reach,
-            })
-        };
-        assert_eq!(joining(HANS, &joined(None)), "已连接", "until it has been looked at");
-        assert_eq!(joining(HANS, &joined(Some(Reach::Online))), "已连接");
-        assert_eq!(joining(HANS, &joined(Some(Reach::Login(None)))), "需要登录");
-        assert_eq!(joining(Lang::En, &joined(Some(Reach::Login(None)))), "Sign-in required");
-        assert_eq!(joining(HANS, &joined(Some(Reach::Offline("no answer in 5 s".into())))), "已连接，但无法访问互联网");
-        assert_eq!(reach(HANS, &Reach::Online), None, "the page says nothing of a network that reaches the internet");
-        let login = reach(HANS, &Reach::Login(Some("http://192.168.64.254:2060/redirect/".into()))).expect("a login is said");
-        assert_eq!(login, "该网络需要先在网页上登录才能访问互联网，Skyward 无法打开网页登录。可以改用无需登录的网络，例如手机热点。");
-        assert_eq!(reach(HANS, &Reach::Offline("no answer in 5 s".into())).as_deref(), Some("该网络无法访问互联网：no answer in 5 s"));
-        assert!(unanswered(HANS, &Unanswered::Login).starts_with("检查更新失败，当前 WLAN 需要先在网页上登录"));
-        assert!(unanswered(Lang::En, &Unanswered::Login).starts_with("Couldn't check for updates. The Wi-Fi network joined needs a sign-in in a browser"));
-        assert_eq!(unanswered(HANS, &Unanswered::Offline("could not reach connect.rom.miui.com".into())), "检查更新失败，当前 WLAN 无法访问互联网：could not reach connect.rom.miui.com");
-        assert_eq!(unanswered(HANS, &Unanswered::Failed("io: received fatal alert: HandshakeFailure".into())), "检查更新失败：io: received fatal alert: HandshakeFailure", "a network that reaches the internet leaves how asking failed");
     }
 
     #[test]

@@ -59,22 +59,6 @@ oneshot = true
 user = "root"
 groups = ["root", "system", "wakelock", "graphics"]
 
-# WLAN: Qualcomm's Peach on PCIe (qcom,cnss-peach in its dtbo), as on the
-# 17 Ultra, whose vendor partition this phone shares file for file but for
-# its build properties, a power hint and two radio libraries.
-[wlan]
-modules = ["rfkill", "qca_cld3_peach_v2"]
-writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
-interface = "wlan0"
-supplicant = "/vendor/bin/hw/wpa_supplicant"
-libraries = ["/system/lib64", "/vendor/lib64"]
-service = "android.hardware.wifi.supplicant.ISupplicant/default"
-probe = "http://connect.rom.miui.com/generate_204"
-
-# The update server the stock updater of the Chinese system asks.
-[update]
-server = "https://update.miui.com/updates/miotaV3.php"
-
 # The stock build the recovery is made on: the Chinese system's OS4.0.4.0,
 # whose full update package on the phone maker's own download server holds
 # the recovery partition the recovery is built on top of.

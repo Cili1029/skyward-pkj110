@@ -172,32 +172,6 @@ pub struct State {
     /// Where an update the system installed stands, as the runtime last
     /// read it.
     pub update: Standing,
-    /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
-    /// recovery does not bring up.
-    pub wlan: Option<Wlan>,
-    /// The network the password page is for, and what is typed there.
-    pub joining: Option<Network>,
-    /// The network the details page is of, as it was found.
-    pub details: Option<Network>,
-    /// The network the page that adds one is adding.
-    pub adding: Option<Adding>,
-    /// The password typed on the password page or the page that adds a
-    /// network, and whether it shows.
-    pub password: String,
-    pub show_password: bool,
-    /// The phone maker's update server is known, and the update page asks
-    /// it.
-    pub update_server: bool,
-    pub check: Check,
-    pub have: Have,
-    /// Downloading the newest system's full package, or how that last
-    /// ended.
-    pub download: Option<DownloadJob>,
-    pub skyward_check: SkywardCheck,
-    /// Updating Skyward, or how that last ended.
-    pub skyward_job: Option<SkywardJob>,
-    /// How fast data went over the network joined in the last second.
-    pub traffic: Traffic,
 }
 
 impl Default for State {
@@ -279,19 +253,6 @@ impl Default for State {
             fs_action: FsAction::Repair,
             part_work: None,
             update: Standing::None,
-            wlan: None,
-            joining: None,
-            details: None,
-            adding: None,
-            password: String::new(),
-            show_password: false,
-            update_server: false,
-            check: Check::Idle,
-            have: Have::Nothing,
-            download: None,
-            skyward_check: SkywardCheck::Idle,
-            skyward_job: None,
-            traffic: Traffic::default(),
         }
     }
 }
@@ -334,44 +295,8 @@ impl State {
         }
     }
 
-    /// Whether a network is joined and has given an address.
-    pub fn online(&self) -> bool {
-        matches!(&self.wlan, Some(Wlan { joined: Some(j), .. }) if matches!(j.stage, Joining::Connected(_)))
-    }
-
-    /// The newest system the update server told of.
-    pub fn newest(&self) -> Option<&Release> {
-        match &self.check {
-            Check::Answered(Some(r)) => Some(r),
-            _ => None,
-        }
-    }
-
-    /// Whether the full package is being downloaded.
-    pub fn downloading(&self) -> bool {
-        self.download.as_ref().is_some_and(|d| d.outcome.is_none())
-    }
-
-    /// Skyward's newest release, as GitHub told of it.
-    pub fn skyward_newest(&self) -> Option<&Newest> {
-        match &self.skyward_check {
-            SkywardCheck::Answered(n) => Some(n),
-            _ => None,
-        }
-    }
-
-    /// Whether Skyward is being updated.
-    pub fn updating_skyward(&self) -> bool {
-        self.skyward_job.as_ref().is_some_and(|j| j.outcome.is_none())
-    }
-
-    /// Whether the phone has the page `screen`: the WLAN page where the
-    /// recovery brings the phone's WLAN up, and updating Skyward where the
-    /// phone also keeps its recovery in a partition of each slot.
     pub fn offers(&self, screen: Screen) -> bool {
         match screen {
-            Screen::Wlan => self.wlan.is_some(),
-            Screen::SkywardUpdate => self.wlan.is_some() && self.recovery_partitions,
             Screen::Systems => self.dual_boot,
             Screen::AppThaw | Screen::AppThawConfirm => self.app_thaw_available,
             _ => true,

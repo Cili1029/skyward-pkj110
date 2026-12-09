@@ -2,17 +2,11 @@ use anyhow::{anyhow, Result};
 use skyward_config::DeviceConfig;
 use skyward_info::{Battery, Boot, Charge, Cpu, DeviceInfo, PatchLevel, Storage};
 use skyward_install::{Failure, Filesystem, ImageKind, Outcome, Place as FlashPlace, Ramdisk, Reflash, Refusal, Stage, Target as FlashTarget};
-use skyward_net::download::{Failure as DownloadFailure, Progress};
-use skyward_net::github::{Build, Newest};
-use skyward_net::reach::Reach;
-use skyward_net::release::{Release, Unanswered};
-use skyward_net::supplicant::Security;
-use skyward_net::wlan::{Bands, Joined, Link, Network, Power, Stage as Joining, Traffic, Wlan};
 use skyward_systems::{Named, Other, Overview, Who};
 use skyward_ui::app::{
-    Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, DownloadEnd,
-    DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key, Keys,
-    MountFailure, MountRow, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
+    Action, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data,
+    EraseStop, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Held, Install, ItemEnd, JobEnd, Key, Keys,
+    MountFailure, MountRow, Part, PartKind, PartStop, Pick, Place, Region, Screen, Source, State,
     SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
 };
 use skyward_ui::canvas::Drawn;
@@ -441,10 +435,7 @@ fn main() -> Result<()> {
         app.state.script_output = said(failed);
     };
     let usb_page = Screen::Choose(Place::UsbDrive);
-    let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
-        app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
-    };
-    let pages: [PageShot; 185] = [
+    let pages: &[PageShot] = &[
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -635,57 +626,6 @@ fn main() -> Result<()> {
             app.relabel_progress(131_908, 131_908, 37);
             app.relabel_ended(JobEnd::Done, 0);
         }),
-        ("131-home-light-wlan", Screen::Home, false, &|app| app.state.wlan = Some(joined(Joining::Connected(router_link())))),
-        ("132-wlan-light-off", Screen::Wlan, false, &|app| app.state.wlan = Some(Wlan::default())),
-        ("133-wlan-dark-starting", Screen::Wlan, true, &|app| app.state.wlan = Some(Wlan { power: Power::Starting, ..Wlan::default() })),
-        ("134-wlan-light-nearby", Screen::Wlan, false, &|app| app.state.wlan = Some(Wlan { power: Power::On, networks: nearby(), joined: None })),
-        ("135-wlan-light-joined", Screen::Wlan, false, &|app| app.state.wlan = Some(joined(Joining::Connected(router_link())))),
-        ("136-wlan-dark-wrong-password", Screen::Wlan, true, &|app| app.state.wlan = Some(joined(Joining::WrongPassword))),
-        ("137-wlan-light-addressing", Screen::Wlan, false, &|app| app.state.wlan = Some(joined(Joining::Addressing))),
-        ("138-wlan-light-failed", Screen::Wlan, false, &|app| {
-            let why = "wpa_supplicant ended as it started: exit status: 255".into();
-            app.state.wlan = Some(Wlan { power: Power::Failed(why), ..Wlan::default() });
-        }),
-        ("139-wlan-password-light", Screen::WlanPassword, false, &|app| {
-            app.state.joining = Some(nearby()[0].clone());
-            app.state.password = "skyward2024".into();
-        }),
-        ("140-wlan-password-dark-shown", Screen::WlanPassword, true, &|app| {
-            app.state.joining = Some(nearby()[2].clone());
-            app.state.password = "skyward2024".into();
-            app.state.show_password = true;
-        }),
-        ("141-wlan-network-light", Screen::WlanNetwork, false, &|app| {
-            app.state.wlan = Some(joined(Joining::Connected(router_link())));
-            app.state.details = Some(nearby()[0].clone());
-        }),
-        ("142-wlan-network-dark", Screen::WlanNetwork, true, &|app| {
-            app.state.wlan = Some(joined(Joining::Connected(router_link())));
-            app.state.details = Some(nearby()[0].clone());
-        }),
-        ("152-wlan-network-light-nearby", Screen::WlanNetwork, false, &|app| {
-            app.state.wlan = Some(joined(Joining::Connected(router_link())));
-            app.state.details = Some(nearby()[7].clone());
-        }),
-        ("153-wlan-light-searching", Screen::Wlan, false, &|app| app.state.wlan = Some(Wlan { power: Power::On, ..Wlan::default() })),
-        ("154-wlan-add-light", Screen::WlanAdd, false, &|app| adding(app, "", Security::Open, Field::Name, false)),
-        ("155-wlan-add-light-password", Screen::WlanAdd, false, &|app| {
-            adding(app, "Skyward-Attic", Security::Psk, Field::Password, false);
-            app.state.password = "skyward2024".into();
-        }),
-        ("156-wlan-add-light-choosing", Screen::WlanAdd, false, &|app| adding(app, "Skyward-Attic", Security::Psk, Field::Name, true)),
-        ("157-wlan-add-dark-choosing", Screen::WlanAdd, true, &|app| {
-            adding(app, "Skyward-Attic", Security::Open, Field::Name, true);
-            app.state.held = Some(Action::PickSecurity(Security::Sae));
-        }),
-        ("158-wlan-light-traffic", Screen::Wlan, false, &|app| {
-            app.state.wlan = Some(joined(Joining::Connected(router_link())));
-            app.state.traffic = Traffic { rx: 5000, tx: 2188 };
-        }),
-        ("182-wlan-light-login", Screen::Wlan, false, &|app| {
-            let login = Reach::Login(Some("http://192.168.64.254:2060/redirect/?pip=192.168.72.76".into()));
-            app.state.wlan = Some(joined(Joining::Connected(Link { reach: Some(login), ..router_link() })));
-        }),
         ("159-filesystems-light", Screen::Filesystems, false, &|app| app.set_filesystems(Ok(phone_filesystems(true)))),
         ("160-filesystems-dark-closed", Screen::Filesystems, true, &|app| {
             app.state.data = Data::Closed;
@@ -797,104 +737,6 @@ fn main() -> Result<()> {
         ("181-install-opened-dark-usb", Screen::Installing, true, &|app| {
             app.state.source = Source::Opened { drive: true };
             app.state.install = Install::Checking { size: 104_857_600, stage: None };
-        }),
-        ("143-update-light-offline", Screen::Update, false, &|app| {
-            app.state.update_server = true;
-            app.state.wlan = Some(Wlan::default());
-        }),
-        ("144-update-light-newer", Screen::Update, false, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(newest())), Have::Nothing);
-        }),
-        ("145-update-dark-downloading", Screen::Update, true, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(newest())), Have::Nothing);
-            app.state.download = Some(DownloadJob {
-                progress: Some(Progress::Downloading { done: 2_843_210_752, total: 7_572_375_802 }),
-                rate: 23_400_000,
-                outcome: None,
-                stopping: false,
-            });
-        }),
-        ("146-update-light-checking-part", Screen::Update, false, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(newest())), Have::Part(2_843_210_752));
-            let progress = Some(Progress::Checking { done: 1_022_000_000, total: 2_843_210_752 });
-            app.state.download = Some(DownloadJob { progress, rate: 0, outcome: None, stopping: false });
-        }),
-        ("147-update-light-paused", Screen::Update, false, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(newest())), Have::Part(2_843_210_752));
-            app.state.download = Some(DownloadJob { progress: None, rate: 0, outcome: Some(DownloadEnd::Stopped), stopping: false });
-        }),
-        ("148-update-light-no-room", Screen::Update, false, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(newest())), Have::Nothing);
-            let full = DownloadFailure::NoRoom { needed: 7_572_375_802, free: 3_104_000_000 };
-            app.state.download = Some(DownloadJob { progress: None, rate: 0, outcome: Some(DownloadEnd::Failed(full)), stopping: false });
-        }),
-        ("149-update-dark-downloaded", Screen::Update, true, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(newest())), Have::Whole(7_572_375_802));
-        }),
-        ("150-update-light-latest", Screen::Update, false, &|app| {
-            online(app);
-            app.update_checked(Ok(Some(Release { version: "OS4.0.4.0.XPACNXM".into(), ..newest() })), Have::Nothing);
-        }),
-        ("151-update-light-unanswered", Screen::Update, false, &|app| {
-            online(app);
-            let why = "ask https://update.miui.com/updates/miotaV3.php: io: the DNS server at 192.168.1.1:53 did not answer";
-            app.update_checked(Err(Unanswered::Failed(why.into())), Have::Nothing);
-        }),
-        ("183-update-light-login", Screen::Update, false, &|app| {
-            online(app);
-            app.update_checked(Err(Unanswered::Login), Have::Nothing);
-        }),
-        ("190-skyward-update-light-offline", Screen::SkywardUpdate, false, &|app| {
-            app.state.recovery_partitions = true;
-            app.state.wlan = Some(Wlan::default());
-        }),
-        ("191-skyward-update-light-newer", Screen::SkywardUpdate, false, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(skyward_newest()));
-        }),
-        ("192-skyward-update-dark-downloading", Screen::SkywardUpdate, true, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(skyward_newest()));
-            let stage = Some(SkywardStage::Download(Progress::Downloading { done: 17_104_000, total: 43_145_196 }));
-            app.state.skyward_job = Some(SkywardJob { stage, rate: 3_260_000, outcome: None, stopping: false });
-        }),
-        ("193-skyward-update-light-writing", Screen::SkywardUpdate, false, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(skyward_newest()));
-            let stage = Some(SkywardStage::Write { done: 140_000_000, total: 419_430_400 });
-            app.state.skyward_job = Some(SkywardJob { stage, rate: 0, outcome: None, stopping: false });
-        }),
-        ("194-skyward-update-light-updated", Screen::SkywardUpdate, false, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(skyward_newest()));
-            let outcome = Some(SkywardEnd::Updated(vec![Slot::A, Slot::B]));
-            app.state.skyward_job = Some(SkywardJob { stage: None, rate: 0, outcome, stopping: false });
-        }),
-        ("195-skyward-update-dark-latest", Screen::SkywardUpdate, true, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(Newest { version: "0.1.3".into(), newer: false, ..skyward_newest() }));
-        }),
-        ("196-skyward-update-light-write-failed", Screen::SkywardUpdate, false, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(skyward_newest()));
-            let why = "/dev/block/by-name/recovery_a reads back different from what was written";
-            let outcome = Some(SkywardEnd::WriteFailed(vec![Slot::A], why.into()));
-            app.state.skyward_job = Some(SkywardJob { stage: None, rate: 0, outcome, stopping: false });
-        }),
-        ("197-skyward-update-light-unanswered", Screen::SkywardUpdate, false, &|app| {
-            skyward_online(app);
-            let why = "GitHub answered 403 Forbidden: API rate limit exceeded for 203.0.113.7. (But here's the good news: Authenticated requests get a higher rate limit.)";
-            app.skyward_checked(Err(Unanswered::Failed(why.into())));
-        }),
-        ("198-settings-light-skyward-newer", Screen::Settings, false, &|app| {
-            skyward_online(app);
-            app.skyward_checked(Ok(skyward_newest()));
         }),
         ("75-terminal-light-ended", Screen::Terminal, false, &|app| {
             let (rows, cols) = app.term_size(&fonts);
@@ -1064,7 +906,7 @@ fn main() -> Result<()> {
             app.erase_ended(Err(EraseStop::Locked(vec![0, 999])), 0);
         }),
     ];
-    for (name, screen, dark, set) in pages {
+    for &(name, screen, dark, set) in pages {
         let mut app = opened(screen, w, h, ppd);
         app.state.dark = dark;
         set(&mut app);
@@ -1113,9 +955,6 @@ fn main() -> Result<()> {
         ("185-home-search-folding-dark-late", Screen::Home, true, &|app, f| hold(app, f, 1900.0, 1790.0)),
         ("186-home-search-folded-light", Screen::Home, false, &|app, f| drag(app, f, 1900.0, 1750.0)),
         ("187-home-title-going-dark", Screen::Home, true, &|app, f| {
-            // The WLAN's row and a restart into the other slot make the page
-            // long enough to go on past the fold.
-            app.state.wlan = Some(joined(Joining::Connected(router_link())));
             app.set_boot_slots(Ok(BootSlots { active: Slot::A, bootable: [true, true], successful: [true, true] }));
             app.frame(f, &info);
             hold(app, f, 1900.0, 1700.0)
@@ -1221,7 +1060,7 @@ fn battery_states(f: &Fonts, t: &Theme) -> Canvas {
     for (k, &battery) in states.iter().enumerate() {
         let mut bar = Canvas::new(t.m.w, row);
         bar.clear(t.pal.bg);
-        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), wlan: None, data: None, slot: None, temp: None }, t.pal.status);
+        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), data: None, slot: None, temp: None }, t.pal.status);
         sheet.put(&bar, (row as usize * k) as i32);
     }
     sheet
@@ -1458,99 +1297,6 @@ fn sample_bin() -> Vec<FileRow> {
     rest.sort_by_key(|r| r.name.to_lowercase());
     rows.extend(rest);
     rows
-}
-
-/// Networks in range, as the 13 Ultra's supplicant found them on
-/// 2026-10-22, the strongest of each.
-fn nearby() -> Vec<Network> {
-    let n = |name: &str, signal: i32, frequency: u32, also: Option<u32>, security: Security| {
-        let b = Bands::of(frequency);
-        let bands = match also.map(Bands::of) {
-            Some(o) => Bands { ghz2: b.ghz2 || o.ghz2, ghz5: b.ghz5 || o.ghz5, ghz6: b.ghz6 || o.ghz6 },
-            None => b,
-        };
-        Network { ssid: name.as_bytes().to_vec(), name: name.into(), signal, frequency, bands, security }
-    };
-    vec![
-        n("Skyward", -30, 2462, Some(5805), Security::Psk),
-        n("Skyward-Guest", -36, 2447, Some(5180), Security::Psk),
-        n("Skyward-IoT", -38, 2447, None, Security::Psk),
-        n("Skyward-Lab", -45, 2452, None, Security::Psk),
-        n("Skyward客厅", -50, 5180, None, Security::Psk),
-        n("Skyward-Mesh", -62, 2452, None, Security::Psk),
-        n("Skyward-Office", -68, 2412, None, Security::Psk),
-        n("Skyward-5G", -68, 5745, None, Security::Psk),
-        n("Skyward-Family", -71, 2462, None, Security::Sae),
-        n("Skyward-Garage", -77, 2437, None, Security::Psk),
-        n("Skyward书房", -80, 2437, None, Security::Psk),
-        n("Skyward-Open", -84, 2412, None, Security::Open),
-    ]
-}
-
-/// The first of [`nearby`] chosen, and how joining it goes.
-fn joined(stage: Joining) -> Wlan {
-    let n = nearby();
-    let j = Joined { ssid: n[0].ssid.clone(), name: n[0].name.clone(), security: n[0].security, stage };
-    Wlan { power: Power::On, networks: n, joined: Some(j) }
-}
-
-/// What a home router gave the 13 Ultra.
-fn router_link() -> Link {
-    use std::net::Ipv4Addr;
-    Link {
-        address: Ipv4Addr::new(192, 168, 1, 23),
-        mask: Ipv4Addr::new(255, 255, 255, 0),
-        router: Some(Ipv4Addr::new(192, 168, 1, 1)),
-        dns: vec![Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(114, 114, 114, 114)],
-        signal: -31,
-        frequency: 5805,
-        speed: Some(866),
-        generation: Some(5),
-        mac: "02:00:00:00:00:04".into(),
-        reach: Some(Reach::Online),
-    }
-}
-
-/// A newer system than the 17 Ultra's own, as the update server tells of
-/// one.
-fn newest() -> Release {
-    Release {
-        version: "OS4.0.6.0.XPACNXM".into(),
-        name: "nezha-ota_full-OS4.0.6.0.XPACNXM-user-17.0-3f2a9c81d4.zip".into(),
-        urls: vec!["https://ultimateota.d.miui.com/OS4.0.6.0.XPACNXM/nezha-ota_full-OS4.0.6.0.XPACNXM-user-17.0-3f2a9c81d4.zip".into()],
-        md5: "3f2a9c81d4e05b7a6c1e9d2f8b7a6c5d".into(),
-        size: "7.1G".into(),
-        length: Some(7_572_375_802),
-    }
-}
-
-/// A phone whose update server is known, on a network joined.
-fn online(app: &mut App) {
-    app.state.update_server = true;
-    app.state.wlan = Some(joined(Joining::Connected(router_link())));
-}
-
-/// A newer release of Skyward than the one running, as GitHub tells of it,
-/// with its zip for the 17 Ultra.
-fn skyward_newest() -> Newest {
-    Newest {
-        version: "0.1.4".into(),
-        newer: true,
-        build: Some(Build {
-            name: "skyward-v0.1.4-nezha-OS4.0.4.0.XPACNXM.zip".into(),
-            url: "https://api.github.com/repos/kirklin/skyward/releases/assets/719751747".into(),
-            link: "https://github.com/kirklin/skyward/releases/download/v0.1.4/skyward-v0.1.4-nezha-OS4.0.4.0.XPACNXM.zip".into(),
-            size: 43_145_196,
-            sha256: "9f6165079529418d8f6635beddfdd9abf9a70c89d69eb467a9922b0db69bfaf1".into(),
-        }),
-    }
-}
-
-/// A phone that keeps its recovery in a partition of each slot, on a
-/// network joined.
-fn skyward_online(app: &mut App) {
-    app.state.recovery_partitions = true;
-    app.state.wlan = Some(joined(Joining::Connected(router_link())));
 }
 
 /// A page as most previews show it: on a phone whose data partition is

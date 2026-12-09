@@ -3,7 +3,6 @@
 
 use super::*;
 use skyward_info::{Boot, Charge, Cpu, Storage};
-use skyward_net::reach::Reach;
 
 // A Xiaomi 13 Ultra panel: 1440 × 3200 at 560 dpi.
 pub(super) const W: u32 = 1440;
@@ -267,41 +266,8 @@ pub(super) fn toast(app: &App) -> Option<&str> {
     app.toast.as_ref().map(|t| t.0.as_str())
 }
 
-pub(super) fn network(name: &str, signal: i32, security: Security) -> Network {
-    let bands = skyward_net::wlan::Bands::of(5805);
-    Network { ssid: name.as_bytes().to_vec(), name: name.into(), signal, frequency: 5805, bands, security }
-}
-
-pub(super) fn joined(name: &str, stage: Joining) -> Wlan {
-    let n = network(name, -34, Security::Psk);
-    Wlan {
-        power: Power::On,
-        networks: vec![n.clone()],
-        joined: Some(skyward_net::wlan::Joined { ssid: n.ssid, name: n.name, security: n.security, stage }),
-    }
-}
-
 /// Partitions an image can go to, each of which the phone has in both
 /// slots.
 pub(super) fn slotted(names: &[&str]) -> Vec<FlashTarget> {
     names.iter().map(|name| FlashTarget { name: name.to_string(), place: FlashPlace::Slotted }).collect()
-}
-
-pub(super) fn connected(name: &str) -> Wlan {
-    use std::net::Ipv4Addr;
-    joined(
-        name,
-        Joining::Connected(skyward_net::wlan::Link {
-            address: Ipv4Addr::new(192, 168, 1, 23),
-            mask: Ipv4Addr::new(255, 255, 255, 0),
-            router: Some(Ipv4Addr::new(192, 168, 1, 1)),
-            dns: vec![Ipv4Addr::new(192, 168, 1, 1)],
-            signal: -40,
-            frequency: 5805,
-            speed: Some(866),
-            generation: Some(5),
-            mac: "02:00:00:00:00:04".into(),
-            reach: Some(Reach::Online),
-        }),
-    )
 }

@@ -138,8 +138,7 @@ impl App {
     }
 
     /// Check whether `screen` can be left and clear its transient state.
-    /// When `climb` is true, in-page sub-navigation (`Files`, `Choose`,
-    /// `WlanAdd`) steps up one level instead of leaving; returns `false` when
+    /// When `climb` is true, in-page sub-navigation (`Files`, `Choose`) steps up one level instead of leaving; returns `false` when
     /// leaving is blocked or handled in place.
     pub(super) fn try_leave(&mut self, screen: Screen, climb: bool, now: u64, fx: &mut Vec<Effect>) -> bool {
         let l = self.state.lang;
@@ -198,21 +197,6 @@ impl App {
                 self.state.app_thaw_list = None;
                 self.state.app_thaw_page = 0;
             }
-            Screen::WlanPassword => {
-                self.state.joining = None;
-                self.state.password.clear();
-            }
-            Screen::WlanNetwork => self.state.details = None,
-            // A list open over the page closes first.
-            Screen::WlanAdd => {
-                if climb && let Some(a) = self.state.adding.as_mut().filter(|a| a.choosing) {
-                    a.choosing = false;
-                    self.refresh();
-                    return false;
-                }
-                self.state.adding = None;
-                self.state.password.clear();
-            }
             Screen::FileJob => {
                 if self.state.job.as_ref().is_some_and(|j| j.outcome.is_none()) {
                     self.say(l.pick(WAIT_OR_STOP), now);
@@ -242,19 +226,6 @@ impl App {
                 self.state.restore = None;
                 self.state.asking_delete = false;
             }
-            // The page stays while Skyward is updated: once downloaded, the
-            // build is written at once, which nothing may cut short.
-            Screen::SkywardUpdate => match self.state.skyward_job.as_ref().filter(|j| j.outcome.is_none()).map(|j| j.stage) {
-                Some(Some(SkywardStage::Write { .. })) => {
-                    self.say(l.pick(texts::toast::back::WRITING), now);
-                    return false;
-                }
-                Some(_) => {
-                    self.say(l.pick(WAIT_OR_STOP), now);
-                    return false;
-                }
-                None => {}
-            },
             // A restore that has begun writing cannot be stopped.
             Screen::BackupJob => {
                 let job = self.state.backup_job.as_ref().expect("the backup page shows work");
@@ -356,22 +327,7 @@ impl App {
                 }
             }
             Screen::Decrypt if matches!(self.state.data, Data::Closed | Data::Failed(_)) => self.open_data(),
-            // As the stock updater does, the page asks the update server as
-            // it opens, once a network is joined and nothing has been heard.
-            Screen::Update => {
-                let mut fx = vec![Effect::ReadUpdate];
-                if self.state.update_server && matches!(self.state.check, Check::Idle | Check::Failed(_)) && self.state.online() {
-                    self.state.check = Check::Asking;
-                    fx.push(Effect::CheckUpdate);
-                }
-                fx
-            }
-            // Skyward's own page asks GitHub the same way.
-            Screen::SkywardUpdate if matches!(self.state.skyward_check, SkywardCheck::Idle | SkywardCheck::Failed(_)) && self.state.online() => {
-                self.state.skyward_check = SkywardCheck::Asking;
-                vec![Effect::CheckSkyward]
-            }
-            Screen::Wlan if self.state.wlan.as_ref().is_some_and(|w| w.power == Power::On) => vec![Effect::ScanWlan],
+            Screen::Update => vec![Effect::ReadUpdate],
             _ => Vec::new(),
         }
     }

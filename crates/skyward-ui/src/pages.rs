@@ -1,8 +1,8 @@
 use crate::app::{
-    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, FastbootReturn, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
-    Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, FastbootReturn, FileKind,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
+    Screen, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
+    BACKUP_PARTS, DATA_PART, DATA_PARTITION, FASTBOOT_CHOICES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -17,12 +17,9 @@ use crate::term::{self, Term};
 use crate::texts;
 use crate::theme::Theme;
 use crate::icons::{self, Icon};
-use crate::widgets::{self, Caption, Detail, Fact, Outline, Row, Spec, SystemCard, SystemMark, Tone, Trail};
+use crate::widgets::{self, Caption, Fact, Outline, Row, Spec, SystemCard, SystemMark, Tone, Trail};
 use skyward_info::{DeviceInfo, VERSION};
 use skyward_install::{Outcome, Place as FlashPlace, Reflash, Refusal, Stage};
-use skyward_net::download::Progress;
-use skyward_net::supplicant::Security;
-use skyward_net::wlan::{Bands, Network, Power, Stage as Joining};
 use skyward_systems::{Held, Who};
 use skyward_vab::{Slot, Standing};
 use std::path::Path;
@@ -97,7 +94,6 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::TimeZones(region) => time_zones(cx, region),
         Screen::Logs => logs(cx),
         Screen::Update => update(cx),
-        Screen::SkywardUpdate => skyward_update(cx),
         Screen::License => license(cx),
         Screen::FontLicense => font_license(cx),
         Screen::Slot => slot(cx),
@@ -109,10 +105,6 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Rename => rename(cx),
         Screen::Clash => clash(cx),
         Screen::FileJob => file_job(cx),
-        Screen::Wlan => wlan(cx),
-        Screen::WlanPassword => wlan_password(cx),
-        Screen::WlanNetwork => wlan_network(cx),
-        Screen::WlanAdd => wlan_add(cx),
     }
 }
 
@@ -256,15 +248,8 @@ pub fn home_with_active(cx: &Ctx, active: Option<Screen>) -> Frame {
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
     out.extend(card.rows[1..].iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));
     y = card.bottom + t.m.card_gap;
-    // On a phone whose WLAN the recovery brings up, the WLAN comes first
-    // under the device, as on the stock settings home; with it, where the
-    // phone can hold a second system, the two systems.
     let mut rows = Vec::new();
     let mut opens = Vec::new();
-    if let Some(w) = &cx.state.wlan {
-        rows.push(Row::new(l.pick(texts::page::WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Value(fmt::wlan_value(l, w))));
-        opens.push(Action::Open(Screen::Wlan));
-    }
     let starts = systems_value(cx);
     if cx.state.offers(Screen::Systems) {
         let row = Row::new(l.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems);
@@ -321,17 +306,8 @@ fn systems_value(cx: &Ctx) -> Option<String> {
     }
 }
 
-/// What the advanced page says beside its system update entry: a download
-/// under way, a newer system found, or where an update the system installed
-/// stands.
 fn update_value(cx: &Ctx) -> &'static str {
     let (s, l) = (cx.state, cx.state.lang);
-    if s.downloading() {
-        return l.pick(texts::update::DOWNLOADING);
-    }
-    if s.newest().is_some_and(|r| cx.info.os_version.as_deref() != Some(r.version.as_str())) {
-        return l.pick(texts::update::NEW_VERSION);
-    }
     fmt::update_value(l, &s.update)
 }
 
@@ -372,33 +348,11 @@ pub fn settings(cx: &Ctx) -> Frame {
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
     y = widgets::section(&mut c, t, f, debug.bottom, l.pick(texts::settings::ABOUT));
-    let mut rows = vec![Row::new(l.pick(texts::page::ABOUT)).trail(Trail::Value(PKJ110_VERSION.unwrap_or(VERSION)))];
-    let mut opens = vec![Action::Open(Screen::About)];
-    if s.offers(Screen::SkywardUpdate) {
-        let row = Row::new(l.pick(texts::page::SKYWARD_UPDATE));
-        rows.push(match skyward_value(cx) {
-            Some(value) => row.trail(Trail::Value(value)),
-            None => row,
-        });
-        opens.push(Action::Open(Screen::SkywardUpdate));
-    }
+    let rows = [Row::new(l.pick(texts::page::ABOUT)).trail(Trail::Value(PKJ110_VERSION.unwrap_or(VERSION)))];
+    let opens = [Action::Open(Screen::About)];
     let about = widgets::list(&mut c, t, f, y, &rows);
     out.extend(hits(&about.rows, &opens));
     Frame::new(t, fit(c, t, about.bottom), out, l.pick(texts::page::SETTINGS), top)
-}
-
-/// What the settings page says beside its Skyward update entry: an update
-/// under way, or a newer release found.
-fn skyward_value(cx: &Ctx) -> Option<&'static str> {
-    let (s, l) = (cx.state, cx.state.lang);
-    if s.updating_skyward() {
-        return Some(l.pick(texts::skyward_update::UPDATING));
-    }
-    match (s.skyward_newest(), &s.skyward_job) {
-        (_, Some(SkywardJob { outcome: Some(SkywardEnd::Updated(_)), .. })) => Some(l.pick(texts::skyward_update::UPDATED)),
-        (Some(n), _) if n.newer && n.build.is_some() => Some(l.pick(texts::update::NEW_VERSION)),
-        _ => None,
-    }
 }
 
 /// How long the screen stays on with nothing touched, opened from the
@@ -2293,11 +2247,8 @@ pub fn part_work(cx: &Ctx) -> Frame {
     Frame { rows, back, ..Frame::new(t, fit(c, t, y), out, l.pick(title), top) }
 }
 
-/// The system on the phone now; the newest system the phone maker's
-/// server knows, and downloading its full package to install it; and
-/// where an update the system installed stands, merging it into the slot it
-/// went to: how far a merge under way has come, and a swipe to merge one
-/// that waits there for the system to start it.
+/// The installed OS version, local snapshot status and, when available,
+/// the control to start a pending merge.
 pub fn update(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let mut c = long_page(cx);
@@ -2314,11 +2265,6 @@ pub fn update(cx: &Ctx) -> Frame {
     if let Some(v) = &i.os_version {
         y = widgets::section_first(&mut c, t, f, y, l.pick(texts::common::THIS_PHONE));
         y = widgets::info_card(&mut c, t, f, y, &[(l.pick(texts::update::CURRENT_VERSION), v.clone())]);
-    }
-    if s.update_server {
-        let online_update = l.pick(texts::update::ONLINE);
-        y = if y == top { widgets::section_first(&mut c, t, f, y, online_update) } else { widgets::section(&mut c, t, f, y, online_update) };
-        y = online(&mut c, cx, y, &mut out);
     }
     let next = match &s.boot_slots {
         Some(Ok(slots)) => Some(slots.active),
@@ -2345,406 +2291,6 @@ pub fn update(cx: &Ctx) -> Frame {
         y = widgets::footnote(&mut c, t, f, track.y + track.h, l.pick(texts::update::CANT_GO_BACK));
     }
     Frame::new(t, fit(c, t, y), out, l.pick(texts::page::UPDATE), top)
-}
-
-/// Asking the update server for the newest system, then its full package:
-/// downloading it, how far that has come, and installing it once it is
-/// whole; then what to note before installing it.
-fn online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let release = match &s.check {
-        Check::Asking => return widgets::list(c, t, f, y, &[Row::new(l.pick(texts::update::CHECKING)).trail(Trail::None)]).bottom,
-        Check::Answered(Some(r)) => r,
-        other => {
-            let mut row = Row::new(l.pick(texts::update::CHECK));
-            if !s.online() {
-                row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
-            }
-            let check = widgets::list(c, t, f, y, &[row]);
-            out.extend(hits(&check.rows, &[Action::CheckUpdate]));
-            return match other {
-                Check::Failed(why) => widgets::footnote(c, t, f, check.bottom, &fmt::unanswered(l, why)),
-                Check::Answered(None) => widgets::footnote(c, t, f, check.bottom, l.pick(texts::update::NONE_KNOWN)),
-                _ => check.bottom,
-            };
-        }
-    };
-    let newer = i.os_version.as_deref() != Some(release.version.as_str());
-    let title = if newer { texts::update::new_version_named(l, &release.version) } else { l.pick(texts::update::UP_TO_DATE).to_string() };
-    let size = match release.length {
-        Some(length) => fmt::file_size(length),
-        None => fmt::package_size(&release.size),
-    };
-    let package = texts::update::full_package(l, size);
-    let mut y = widgets::list(c, t, f, y, &[Row::new(&title).icon(GREEN, Icon::Layers).subtitle(&package).trail(Trail::None)]).bottom;
-    match (&s.download, s.have) {
-        (Some(job), _) if job.outcome.is_none() => {
-            let (heading, detail, share) = match job.progress {
-                None => (l.pick(texts::installing::GETTING_READY), String::new(), None),
-                Some(p) => downloaded(l, p, job.rate),
-            };
-            y = widgets::progress_card(c, t, f, y + t.m.card_gap, heading, &detail, share);
-            let label = l.pick(if job.stopping { texts::update::PAUSING } else { texts::update::PAUSE });
-            let stop = widgets::list(c, t, f, y + t.m.card_gap, &[Row::new(label).trail(Trail::None)]);
-            if !job.stopping {
-                out.extend(hits(&stop.rows, &[Action::StopDownload]));
-            }
-            y = stop.bottom;
-        }
-        (_, Have::Whole(_)) => {
-            let row = Row::new(l.pick(texts::page::INSTALL)).subtitle(l.pick(texts::update::DOWNLOADED_TO_STORAGE));
-            let install = widgets::list(c, t, f, y + t.m.card_gap, &[row]);
-            out.extend(hits(&install.rows, &[Action::InstallDownloaded]));
-            y = install.bottom;
-        }
-        (job, have) => {
-            match job.as_ref().and_then(|j| j.outcome.as_ref()) {
-                Some(DownloadEnd::Failed(why)) => y = widgets::footnote(c, t, f, y, &fmt::download_failure(l, why)),
-                Some(DownloadEnd::Stopped) => y = widgets::footnote(c, t, f, y, l.pick(texts::update::PAUSED)),
-                _ => {}
-            }
-            let title = l.pick(if matches!(have, Have::Part(_)) { texts::update::RESUME } else { texts::update::DOWNLOAD });
-            let had = match have {
-                Have::Part(done) => Some(texts::update::downloaded(l, fmt::file_size(done))),
-                _ => None,
-            };
-            let sub = if !s.data.storage_open() {
-                Some(l.pick(texts::decrypt::NEEDED))
-            } else if !s.online() {
-                Some(l.pick(texts::update::WLAN_FIRST))
-            } else {
-                had.as_deref()
-            };
-            let row = Row::new(title);
-            let download = widgets::list(c, t, f, y + t.m.card_gap, &[sub.map_or(row, |sub| row.subtitle(sub))]);
-            out.extend(hits(&download.rows, &[Action::Download]));
-            y = download.bottom;
-        }
-    }
-    let saved = texts::update::saved_in(l, DOWNLOADS);
-    let points = [l.pick(texts::update::KEEPS_DATA), saved.as_str(), l.pick(texts::update::RESUMABLE), l.pick(texts::update::OPTIMIZES)];
-    widgets::notes(c, t, f, y + t.m.card_gap, l.pick(texts::common::NOTES), &points)
-}
-
-/// What a progress card says of a download, and the share of it done:
-/// what an earlier download left being checked, or the rest coming at
-/// `rate` bytes a second.
-fn downloaded(l: Lang, progress: Progress, rate: u64) -> (&'static str, String, Option<f32>) {
-    match progress {
-        Progress::Checking { done, total } => (l.pick(texts::update::CHECKING_PART), format!("{} / {}", fmt::file_size(done), fmt::file_size(total)), Some(share(done, total))),
-        Progress::Downloading { done, total } => (
-            l.pick(texts::update::DOWNLOADING),
-            format!("{} / {} · {}/s", fmt::file_size(done), fmt::file_size(total), fmt::file_size(rate)),
-            Some(share(done, total)),
-        ),
-    }
-}
-
-/// Skyward's own update: the build running now; Skyward's newest release
-/// on GitHub, and updating to it; then what to note before updating.
-pub fn skyward_update(cx: &Ctx) -> Frame {
-    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
-    let mut c = long_page(cx);
-    let top = t.m.content_top;
-    let mut out = Vec::new();
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::common::THIS_PHONE));
-    let y = widgets::info_card(&mut c, t, f, y, &[(l.pick(texts::update::CURRENT_VERSION), VERSION.to_string())]);
-    let y = widgets::section(&mut c, t, f, y, l.pick(texts::update::ONLINE));
-    let y = skyward_online(&mut c, cx, y, &mut out);
-    let points = [l.pick(texts::skyward_update::FROM_GITHUB), l.pick(texts::skyward_update::BOTH_SLOTS), l.pick(texts::skyward_update::REBOOT_TO_USE)];
-    let y = widgets::notes(&mut c, t, f, y + t.m.card_gap, l.pick(texts::common::NOTES), &points);
-    Frame::new(t, fit(c, t, y), out, l.pick(texts::page::SKYWARD_UPDATE), top)
-}
-
-/// Asking GitHub for Skyward's newest release, then updating to it: its
-/// build for the phone downloaded and written into the recovery partitions,
-/// how far that has come, and how it ended.
-fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let gap = t.m.card_gap;
-    let newest = match &s.skyward_check {
-        SkywardCheck::Asking => return widgets::list(c, t, f, y, &[Row::new(l.pick(texts::update::CHECKING)).trail(Trail::None)]).bottom,
-        SkywardCheck::Answered(n) => n,
-        other => {
-            let mut row = Row::new(l.pick(texts::update::CHECK));
-            if !s.online() {
-                row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
-            }
-            let check = widgets::list(c, t, f, y, &[row]);
-            out.extend(hits(&check.rows, &[Action::CheckSkyward]));
-            return match other {
-                SkywardCheck::Failed(why) => widgets::footnote(c, t, f, check.bottom, &fmt::unanswered(l, why)),
-                _ => check.bottom,
-            };
-        }
-    };
-    let version = &newest.version;
-    let (title, detail) = match (newest.newer, &newest.build) {
-        (true, Some(build)) => (texts::update::new_version_named(l, version), texts::skyward_update::package(l, fmt::file_size(build.size))),
-        (true, None) => (texts::update::new_version_named(l, version), l.pick(texts::skyward_update::NO_PACKAGE).to_string()),
-        (false, _) => (l.pick(texts::update::UP_TO_DATE).to_string(), texts::skyward_update::newest_is(l, version)),
-    };
-    let y = widgets::list(c, t, f, y, &[Row::new(&title).icon(GREEN, Icon::Install).subtitle(&detail).trail(Trail::None)]).bottom;
-    if !newest.newer || newest.build.is_none() {
-        return y;
-    }
-    match &s.skyward_job {
-        Some(job) if job.outcome.is_none() => {
-            let (heading, detail, share) = match job.stage {
-                None => (l.pick(texts::installing::GETTING_READY), String::new(), None),
-                Some(SkywardStage::Download(p)) => downloaded(l, p, job.rate),
-                Some(SkywardStage::Write { done, total }) => {
-                    let part = share(done, total);
-                    (l.pick(texts::skyward_update::WRITING), texts::common::share_done(l, percent(part)), Some(part))
-                }
-            };
-            let y = widgets::progress_card(c, t, f, y + gap, heading, &detail, share);
-            if matches!(job.stage, Some(SkywardStage::Write { .. })) {
-                return widgets::footnote(c, t, f, y, l.pick(texts::skyward_update::KEEP_POWER));
-            }
-            let stop = widgets::list(c, t, f, y + gap, &[Row::new(l.pick(if job.stopping { texts::common::STOPPING } else { texts::common::STOP })).trail(Trail::None)]);
-            if !job.stopping {
-                out.extend(hits(&stop.rows, &[Action::StopSkywardUpdate]));
-            }
-            stop.bottom
-        }
-        Some(SkywardJob { outcome: Some(SkywardEnd::Updated(slots)), .. }) => {
-            let detail = match slots.as_slice() {
-                [slot] => texts::skyward_update::in_one(l, version, slot.letter()),
-                [a, b] => texts::skyward_update::in_two(l, version, a.letter(), b.letter()),
-                other => unreachable!("a phone has two slots, and Skyward went into {other:?}"),
-            };
-            let y = widgets::list(c, t, f, y + gap, &[standing(l.pick(texts::skyward_update::SUCCEEDED), GREEN, Icon::Install, &detail)]).bottom;
-            let restart = widgets::list(c, t, f, y + gap, &[Row::new(l.pick(texts::installed::REBOOT_TO_RECOVERY)).icon(ORANGE, Icon::Power)]);
-            out.extend(hits(&restart.rows, &[Action::RebootTo(Target::Recovery)]));
-            restart.bottom
-        }
-        job => {
-            let mut y = y;
-            match job.as_ref().and_then(|j| j.outcome.as_ref()) {
-                Some(SkywardEnd::Stopped) => y = widgets::footnote(c, t, f, y, l.pick(texts::skyward_update::STOPPED)),
-                Some(SkywardEnd::Download(why)) => y = widgets::footnote(c, t, f, y, &fmt::skyward_download_failure(l, why)),
-                Some(SkywardEnd::NotWritten(why)) => {
-                    y = widgets::footnote(c, t, f, y, l.pick(texts::skyward_update::NOT_WRITTEN));
-                    y = widgets::footnote(c, t, f, y, why);
-                }
-                Some(SkywardEnd::WriteFailed(slots, why)) => {
-                    let warning = match slots.as_slice() {
-                        [slot] => texts::skyward_update::partly_one(l, slot.letter()),
-                        [a, b] => texts::skyward_update::partly_two(l, a.letter(), b.letter()),
-                        other => unreachable!("a phone has two slots, and Skyward was written to {other:?}"),
-                    };
-                    y = widgets::footnote(c, t, f, y, &warning);
-                    y = widgets::footnote(c, t, f, y, why);
-                }
-                Some(SkywardEnd::Updated(_)) => unreachable!("an update that went in shows how it did"),
-                None => {}
-            }
-            let mut row = Row::new(l.pick(texts::skyward_update::DOWNLOAD_AND_UPDATE));
-            if !s.online() {
-                row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
-            }
-            let update = widgets::list(c, t, f, y + gap, &[row]);
-            out.extend(hits(&update.rows, &[Action::UpdateSkyward]));
-            update.bottom
-        }
-    }
-}
-
-/// The WLAN switch; then the network chosen and how joining it goes, and
-/// the networks in range, strongest first.
-pub fn wlan(cx: &Ctx) -> Frame {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let w = s.wlan.as_ref().expect("the WLAN page shows on a phone whose WLAN is brought up");
-    let mut c = long_page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let on = !matches!(w.power, Power::Off | Power::Failed(_));
-    let switch = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::page::WLAN)).trail(Trail::Switch(on))]);
-    out.extend(hits(&switch.rows, &[Action::Toggle(Switch::Wlan)]));
-    let mut y = switch.bottom;
-    match &w.power {
-        Power::Off => y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wlan::TURN_ON_NOTE)),
-        Power::Failed(why) => y = widgets::footnote(&mut c, t, f, y, &texts::wlan::cant_turn_on(l, why)),
-        Power::Starting => y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wlan::TURNING_ON_WLAN)),
-        Power::On => {
-            let locked = |s: Security| !matches!(s, Security::Open | Security::Owe);
-            // The network chosen stands out in the accent, as the stock
-            // page shows the one it is on.
-            if let Some(j) = &w.joined {
-                let found = w.networks.iter().find(|n| n.ssid == j.ssid);
-                let (signal, bands) = match (&j.stage, found) {
-                    (Joining::Connected(link), found) => (Some(link.signal), found.map_or(Bands::of(link.frequency), |n| n.bands)),
-                    (_, Some(n)) => (Some(n.signal), n.bands),
-                    (_, None) => (None, Bands::default()),
-                };
-                let tag = fmt::band_tag(bands);
-                let mut row = Row::new(&j.name).fan(signal.map_or(0, fmt::signal_level)).subtitle(fmt::joining(l, &j.stage));
-                row = row.trail(Trail::Network { locked: locked(j.security) });
-                if let Some(tag) = &tag {
-                    row = row.tag(tag);
-                }
-                let joined = widgets::list_toned(&mut c, t, f, y + t.m.card_gap, &[row], &Tone::lit(t));
-                out.extend(hits(&joined.rows, &[Action::OpenJoined]));
-                out.push(Hit { rect: widgets::round_button(t, joined.rows[0]), action: Action::OpenJoined });
-                y = joined.bottom;
-                if let Joining::Connected(link) = &j.stage
-                    && let Some(note) = link.reach.as_ref().and_then(|r| fmt::reach(l, r))
-                {
-                    y = widgets::footnote(&mut c, t, f, y, &note);
-                }
-            }
-            let others: Vec<(usize, &Network)> =
-                w.networks.iter().enumerate().filter(|(_, n)| w.joined.as_ref().is_none_or(|j| j.ssid != n.ssid)).collect();
-            let (below, rescan) = widgets::section_action(&mut c, t, f, y, l.pick(texts::wlan::NEARBY), l.pick(texts::wlan::REFRESH));
-            out.push(Hit { rect: rescan, action: Action::Rescan });
-            y = below;
-            if others.is_empty() {
-                y = widgets::footnote(&mut c, t, f, y - t.m.dp(10.0), l.pick(texts::wlan::LOOKING)) + t.m.card_gap;
-            }
-            let tags: Vec<Option<String>> = others.iter().map(|(_, n)| fmt::band_tag(n.bands)).collect();
-            let mut rows: Vec<Row> = others
-                .iter()
-                .zip(&tags)
-                .map(|((_, n), tag)| {
-                    let row = Row::new(&n.name).fan(fmt::signal_level(n.signal)).trail(Trail::Network { locked: locked(n.security) });
-                    match tag {
-                        Some(tag) => row.tag(tag),
-                        None => row,
-                    }
-                })
-                .collect();
-            // The list ends with adding a network by hand, as the stock one
-            // does.
-            rows.push(Row::new(l.pick(texts::wlan::ADD_NETWORK)).tint(t.pal.accent).trail(Trail::None));
-            let list = widgets::list(&mut c, t, f, y, &rows);
-            let mut picks: Vec<Action> = others.iter().map(|(k, _)| Action::JoinNetwork(*k)).collect();
-            picks.push(Action::AddNetwork);
-            out.extend(hits(&list.rows, &picks));
-            // The round buttons come after the rows they sit on, and a touch
-            // finds the last control under it.
-            for (rect, (k, _)) in list.rows.iter().zip(&others) {
-                out.push(Hit { rect: widgets::round_button(t, *rect), action: Action::NetworkDetails(*k) });
-            }
-            y = list.bottom;
-        }
-    }
-    Frame::new(t, fit(c, t, y), out, l.pick(texts::page::WLAN), top)
-}
-
-/// The password of the network chosen: its name, what is typed, a switch
-/// to show it, and the keyboard.
-pub fn wlan_password(cx: &Ctx) -> Frame {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let network = s.joining.as_ref().expect("the password page is for a network");
-    let mut c = page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let y = widgets::section_first(&mut c, t, f, top, &network.name);
-    let shown = if s.show_password { s.password.clone() } else { "•".repeat(s.password.chars().count()) };
-    let (y, caret) = widgets::text_field(&mut c, t, f, y, &shown);
-    let show = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::wlan::SHOW_PASSWORD)).trail(Trail::Switch(s.show_password))]);
-    out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword)]));
-    keyboard_hits(&mut c, t, f, s, l.pick(texts::wlan::CONNECT), &mut out);
-    Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(texts::wlan::ENTER_PASSWORD), top) }
-}
-
-/// A network added by hand: its name, how it is protected, its password
-/// where it takes one with the switch that shows it, and the keyboard,
-/// which types into the field touched. The protections open over the page
-/// from their row, which alone then answers a touch.
-pub fn wlan_add(cx: &Ctx) -> Frame {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let m = &t.m;
-    let a = s.adding.as_ref().expect("the page adds a network");
-    let mut c = page(cx);
-    let mut out = Vec::new();
-    let top = m.content_top;
-    let field = |y: f32| Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0));
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::wlan::NETWORK_NAME));
-    let (below, mut caret) = widgets::text_field(&mut c, t, f, y, &a.name);
-    out.push(Hit { rect: field(y), action: Action::TypeInto(Field::Name) });
-    // Held down while its list is open, as the stock row stays.
-    let tone = if a.choosing { Tone::page(&t.pressed()) } else { Tone::page(t) };
-    let protection = [Row::new(l.pick(texts::wlan::SECURITY_TITLE)).trail(Trail::Choice(fmt::security(l, a.security)))];
-    let security = widgets::list_toned(&mut c, t, f, below + m.card_gap, &protection, &tone);
-    out.extend(hits(&security.rows, &[Action::ChooseSecurity]));
-    if a.security.password() {
-        let y = widgets::section(&mut c, t, f, security.bottom, l.pick(texts::wlan::PASSWORD));
-        let shown = if s.show_password { s.password.clone() } else { "•".repeat(s.password.chars().count()) };
-        let (below, typed) = widgets::text_field(&mut c, t, f, y, &shown);
-        out.push(Hit { rect: field(y), action: Action::TypeInto(Field::Password) });
-        if a.field == Field::Password {
-            caret = typed;
-        }
-        let show = widgets::list(&mut c, t, f, below + m.card_gap, &[Row::new(l.pick(texts::wlan::SHOW_PASSWORD)).trail(Trail::Switch(s.show_password))]);
-        out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword)]));
-    }
-    keyboard_hits(&mut c, t, f, s, l.pick(texts::wlan::CONNECT), &mut out);
-    if !a.choosing {
-        return Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(texts::wlan::ADD_NETWORK), top) };
-    }
-    // A touch anywhere off the list closes it.
-    out.clear();
-    out.push(Hit { rect: Rect::new(0.0, 0.0, m.w as f32, m.h as f32), action: Action::CloseChoices });
-    let names = ADDABLE.map(|p| fmt::security(l, p));
-    let chosen = ADDABLE.iter().position(|&p| p == a.security);
-    let held = ADDABLE.iter().position(|&p| s.held == Some(Action::PickSecurity(p)));
-    let list = widgets::choices(&mut c, t, f, security.rows[0], &names, chosen, held);
-    out.extend(hits(&list, &ADDABLE.map(Action::PickSecurity)));
-    Frame::new(t, c, out, l.pick(texts::wlan::ADD_NETWORK), top)
-}
-
-/// A network's details, in the stock page's grid: for the one chosen, how
-/// joining it goes and what it gave, and forgetting it; for any other, how
-/// strong and how protected it is.
-pub fn wlan_network(cx: &Ctx) -> Frame {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let mut c = long_page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let network = s.details.as_ref().expect("the details page is of a network");
-    let joined = s.wlan.as_ref().and_then(|w| w.joined.as_ref()).filter(|j| j.ssid == network.ssid);
-    let y = widgets::section_first(&mut c, t, f, top, &network.name);
-    let detail = |icon, title, value: String| Detail { icon, title, value };
-    let security = detail(Outline::Shield, l.pick(texts::wlan::SECURITY_TITLE), fmt::security(l, network.security).to_string());
-    let signal = l.pick(texts::wlan::SIGNAL_STRENGTH);
-    let title = l.pick(texts::wlan::DETAILS);
-    let Some(j) = joined else {
-        let items = [
-            detail(Outline::Wifi, l.pick(texts::wlan::BANDS), fmt::bands(l, network.bands)),
-            detail(Outline::Signal, signal, fmt::signal(l, network.signal).to_string()),
-            security,
-        ];
-        let y = widgets::detail_grid(&mut c, t, f, y, &items);
-        return Frame::new(t, fit(c, t, y), out, title, top);
-    };
-    let mut items = vec![detail(Outline::Info, l.pick(texts::wlan::STATUS), fmt::joining(l, &j.stage).to_string())];
-    match &j.stage {
-        Joining::Connected(link) => {
-            if let Some(n) = link.generation {
-                items.push(detail(Outline::Wifi, l.pick(texts::wlan::STANDARD), fmt::generation(l, n)));
-            }
-            if let Some(speed) = link.speed {
-                items.push(detail(Outline::Speed, l.pick(texts::wlan::LINK_SPEED), format!("{speed} Mbps")));
-            }
-            items.push(detail(Outline::Signal, signal, fmt::signal(l, link.signal).to_string()));
-            items.push(security);
-            items.push(detail(Outline::Address, l.pick(texts::wlan::IP_ADDRESS), link.address.to_string()));
-            items.push(detail(Outline::Mask, l.pick(texts::wlan::SUBNET_MASK), link.mask.to_string()));
-            if let Some(router) = link.router {
-                items.push(detail(Outline::Router, l.pick(texts::wlan::ROUTER), router.to_string()));
-            }
-        }
-        _ => {
-            items.push(detail(Outline::Signal, signal, fmt::signal(l, network.signal).to_string()));
-            items.push(security);
-        }
-    }
-    let y = widgets::detail_grid(&mut c, t, f, y, &items);
-    let forget = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::wlan::FORGET)).tint(t.pal.danger).trail(Trail::None)]);
-    out.extend(hits(&forget.rows, &[Action::LeaveNetwork]));
-    Frame::new(t, fit(c, t, forget.bottom), out, title, top)
 }
 
 /// The file manager, every entry of the folder shown, folders first.

@@ -59,15 +59,6 @@ impl App {
                     self.refresh();
                 }
             }
-            // The switch moves at once; the runtime then tells how the WLAN
-            // came up, or went off.
-            Action::Toggle(Switch::Wlan) => {
-                let w = self.state.wlan.as_mut().expect("the WLAN switch shows on a phone whose WLAN is brought up");
-                let on = matches!(w.power, Power::Off | Power::Failed(_));
-                *w = Wlan { power: if on { Power::Starting } else { Power::Off }, ..Wlan::default() };
-                self.refresh();
-                return vec![Effect::Wlan(on)];
-            }
             // The zone the system's gave the clock stays as the one chosen,
             // where it is one the pages list.
             Action::Toggle(Switch::SystemTimeZone) => {
@@ -87,8 +78,7 @@ impl App {
                     Switch::Verify => &mut self.state.verify,
                     Switch::Signature => &mut self.state.check_signature,
                     Switch::KeepRecovery => &mut self.state.keep_recovery,
-                    Switch::ShowPassword => &mut self.state.show_password,
-                    Switch::Wlan | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
+                    Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                 };
                 *on = !*on;
                 let now_on = *on;
@@ -418,177 +408,6 @@ impl App {
                     }];
                 }
             }
-            Action::JoinNetwork(i) => {
-                let w = self.state.wlan.as_ref().expect("networks show on a phone whose WLAN is brought up");
-                // A scan may have changed the list since the page was drawn.
-                let Some(network) = w.networks.get(i).cloned() else { return Vec::new() };
-                if w.joined.as_ref().is_some_and(|j| j.ssid == network.ssid) {
-                    return self.act(Action::OpenJoined, now);
-                }
-                match network.security {
-                    Security::Wep => self.say(l.pick(texts::toast::WEP_UNSUPPORTED), now),
-                    Security::Enterprise => self.say(l.pick(texts::toast::ENTERPRISE_UNSUPPORTED), now),
-                    s if s.password() => self.ask_password(network),
-                    _ => {
-                        return vec![Effect::JoinWlan {
-                            ssid: network.ssid,
-                            name: network.name,
-                            security: network.security,
-                            password: Secret::default(),
-                        }]
-                    }
-                }
-            }
-            Action::NetworkDetails(i) => {
-                let w = self.state.wlan.as_ref().expect("networks show on a phone whose WLAN is brought up");
-                let Some(network) = w.networks.get(i).cloned() else { return Vec::new() };
-                self.state.details = Some(network);
-                self.open(Screen::WlanNetwork);
-            }
-            Action::OpenJoined => {
-                let w = self.state.wlan.as_ref().expect("a network is chosen on a phone whose WLAN is brought up");
-                let Some(j) = w.joined.clone() else { return Vec::new() };
-                // As found, where it still is; as it was chosen otherwise.
-                let found = w.networks.iter().find(|n| n.ssid == j.ssid).cloned();
-                let network = found.unwrap_or(Network {
-                    ssid: j.ssid,
-                    name: j.name,
-                    signal: 0,
-                    frequency: 0,
-                    bands: Default::default(),
-                    security: j.security,
-                });
-                if j.stage == Joining::WrongPassword {
-                    self.ask_password(network);
-                } else {
-                    self.state.details = Some(network);
-                    self.open(Screen::WlanNetwork);
-                }
-            }
-            Action::LeaveNetwork => {
-                let mut fx = self.back(now);
-                fx.push(Effect::LeaveWlan);
-                return fx;
-            }
-            Action::Rescan => return vec![Effect::ScanWlan],
-            Action::AddNetwork => {
-                self.state.adding = Some(Adding { name: String::new(), security: Security::Open, field: Field::Name, choosing: false });
-                self.state.password.clear();
-                self.state.show_password = false;
-                self.state.layer = Layer::Letters;
-                self.open(Screen::WlanAdd);
-            }
-            Action::TypeInto(field) => {
-                let a = self.state.adding.as_mut().expect("the fields are on the page that adds a network");
-                if a.field != field {
-                    a.field = field;
-                    self.refresh();
-                }
-            }
-            Action::ChooseSecurity => {
-                self.state.adding.as_mut().expect("the protection is on the page that adds a network").choosing = true;
-                // The page draws the row held down while its list is open.
-                self.row_press = None;
-                self.row_art = None;
-                self.refresh();
-            }
-            Action::PickSecurity(security) => {
-                let a = self.state.adding.as_mut().expect("the protections open on the page that adds a network");
-                a.security = security;
-                a.choosing = false;
-                // With no password to type, the keyboard types the name.
-                if !security.password() {
-                    a.field = Field::Name;
-                }
-                self.refresh();
-            }
-            Action::CloseChoices => {
-                self.state.adding.as_mut().expect("the protections open on the page that adds a network").choosing = false;
-                self.refresh();
-            }
-            // Asking takes a network, which the WLAN page joins.
-            Action::CheckUpdate => {
-                if !self.state.online() {
-                    self.open(Screen::Wlan);
-                    return self.arrive_at(Screen::Wlan);
-                }
-                if self.state.check != Check::Asking {
-                    self.state.check = Check::Asking;
-                    self.refresh();
-                    return vec![Effect::CheckUpdate];
-                }
-            }
-            // The package goes to internal storage, which the decrypt page
-            // opens, over a network the WLAN page joins.
-            Action::Download => {
-                let release = self.state.newest().expect("the download is offered for the newest system").clone();
-                if !self.state.data.storage_open() {
-                    self.open(Screen::Decrypt);
-                    return self.arrive_at(Screen::Decrypt);
-                }
-                if !self.state.online() {
-                    self.open(Screen::Wlan);
-                    return self.arrive_at(Screen::Wlan);
-                }
-                if !self.state.downloading() {
-                    self.state.download = Some(DownloadJob { progress: None, rate: 0, outcome: None, stopping: false });
-                    self.refresh();
-                    return vec![Effect::Download(release)];
-                }
-            }
-            Action::StopDownload => {
-                let job = self.state.download.as_mut().expect("only a download under way is stopped");
-                if job.outcome.is_none() && !job.stopping {
-                    job.stopping = true;
-                    self.refresh();
-                    return vec![Effect::StopDownload];
-                }
-            }
-            Action::InstallDownloaded => {
-                let name = self.state.newest().expect("the package installed is the newest system's").name.clone();
-                let Have::Whole(size) = self.state.have else { unreachable!("only a whole package is offered to install") };
-                return self.install_file(Place::Storage, format!("{DOWNLOADS}/{name}"), size, now);
-            }
-            // Asking takes a network, which the WLAN page joins.
-            Action::CheckSkyward => {
-                if !self.state.online() {
-                    self.open(Screen::Wlan);
-                    return self.arrive_at(Screen::Wlan);
-                }
-                if self.state.skyward_check != SkywardCheck::Asking {
-                    self.state.skyward_check = SkywardCheck::Asking;
-                    self.refresh();
-                    return vec![Effect::CheckSkyward];
-                }
-            }
-            // The build goes into the recovery partitions an install may
-            // write too, so one waits for the other.
-            Action::UpdateSkyward => {
-                let build = self.state.skyward_newest().and_then(|n| n.build.clone()).expect("the update is offered for the newest release's build");
-                if !self.state.online() {
-                    self.open(Screen::Wlan);
-                    return self.arrive_at(Screen::Wlan);
-                }
-                if !matches!(self.state.install, Install::Idle | Install::Finished { .. }) {
-                    self.say(l.pick(INSTALL_UNFINISHED), now);
-                    return Vec::new();
-                }
-                if !self.state.updating_skyward() {
-                    self.state.skyward_job = Some(SkywardJob { stage: None, rate: 0, outcome: None, stopping: false });
-                    self.refresh();
-                    return vec![Effect::UpdateSkyward(build)];
-                }
-            }
-            // Only the download stops: writing, once begun, goes on to its
-            // end.
-            Action::StopSkywardUpdate => {
-                let job = self.state.skyward_job.as_mut().expect("only an update under way is stopped");
-                if job.outcome.is_none() && !job.stopping && !matches!(job.stage, Some(SkywardStage::Write { .. })) {
-                    job.stopping = true;
-                    self.refresh();
-                    return vec![Effect::StopSkywardUpdate];
-                }
-            }
             Action::Unavailable(text) => self.say(text, now),
         }
         Vec::new()
@@ -600,14 +419,6 @@ impl App {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
-            Screen::WlanPassword => &mut self.state.password,
-            Screen::WlanAdd => {
-                let a = self.state.adding.as_mut().expect("the page adds a network");
-                match a.field {
-                    Field::Name => &mut a.name,
-                    Field::Password => &mut self.state.password,
-                }
-            }
             s => panic!("{s:?} has no text field"),
         }
     }
@@ -661,51 +472,6 @@ impl App {
                         _ if name == *current => return self.back(now),
                         _ if taken => self.say_taken(now),
                         _ => return vec![Effect::Rename { path: self.entry_path(), name }],
-                    }
-                }
-                // A password the network's protection cannot take is turned
-                // down here; one it can goes, and the WLAN page shows how
-                // joining goes.
-                Screen::WlanPassword => {
-                    let network = self.state.joining.clone().expect("the password page is for a network");
-                    match refused(l, network.security, &self.state.password) {
-                        Some(why) => self.say(why, now),
-                        None => {
-                            let password = Secret(std::mem::take(&mut self.state.password));
-                            let mut fx = self.back(now);
-                            fx.push(Effect::JoinWlan { ssid: network.ssid, name: network.name, security: network.security, password });
-                            return fx;
-                        }
-                    }
-                }
-                // So is a name no network can have; the keyboard then types
-                // into the field turned down.
-                Screen::WlanAdd => {
-                    let a = self.state.adding.as_mut().expect("the page adds a network");
-                    let (field, why) = match a.name.len() {
-                        0 => (Field::Name, Some(l.pick(texts::toast::ENTER_NETWORK_NAME).to_string())),
-                        n if n > SSID_MAX => (Field::Name, Some(texts::toast::network_name_long(l, SSID_MAX))),
-                        _ if a.security.password() => (Field::Password, refused(l, a.security, &self.state.password).map(str::to_string)),
-                        _ => (Field::Name, None),
-                    };
-                    match why {
-                        Some(why) => {
-                            if a.field != field {
-                                a.field = field;
-                                self.refresh();
-                            }
-                            self.say(&why, now)
-                        }
-                        None => {
-                            let (name, security) = (a.name.clone(), a.security);
-                            let password = match security.password() {
-                                true => Secret(std::mem::take(&mut self.state.password)),
-                                false => Secret::default(),
-                            };
-                            let mut fx = self.back(now);
-                            fx.push(Effect::JoinWlan { ssid: name.clone().into_bytes(), name, security, password });
-                            return fx;
-                        }
                     }
                 }
                 other => unreachable!("{other:?} shows no keyboard"),
