@@ -164,8 +164,9 @@ impl App {
                 // Leaving the file manager puts a picked entry down.
                 self.state.clip = None;
             }
-            Screen::Choose(place) => {
-                if climb && let Some(up) = self.state.folder(Screen::Choose(place)).up() {
+            Screen::Choose(_) | Screen::ChooseTxt => {
+                if climb && let Some(up) = self.state.folder(screen).up() {
+                    let place = if let Screen::Choose(place) = screen { place } else { Place::Storage };
                     fx.push(Effect::ReadPlace(place, up));
                     return false;
                 }
@@ -176,6 +177,7 @@ impl App {
             }
             // Changes not saved are given up only by going back again while
             // the warning shows.
+            Screen::CommandDraft => self.state.editor = None,
             Screen::Editor => {
                 let changed = self.state.editor.as_ref().expect("the editor page shows a file").changed;
                 if changed && self.unsaved_warned.is_none_or(|at| now >= at + TOAST_MS) {
@@ -314,11 +316,11 @@ impl App {
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],
             Screen::Search => {
                 self.state.search.clear();
-                self.state.layer = Layer::Letters;
+                self.state.keyboard = Keyboard::default();
                 Vec::new()
             }
             Screen::Terminal => {
-                self.state.layer = Layer::Letters;
+                self.state.keyboard = Keyboard::default();
                 if self.term.is_none() {
                     self.shell_folder = "/".into();
                     vec![Effect::StartShell(self.shell_folder.clone())]
@@ -326,7 +328,10 @@ impl App {
                     Vec::new()
                 }
             }
-            Screen::Decrypt if matches!(self.state.data, Data::Closed | Data::Failed(_)) => self.open_data(),
+            Screen::Decrypt => {
+                self.state.keyboard = Keyboard::default();
+                if matches!(self.state.data, Data::Closed | Data::Failed(_)) { self.open_data() } else { Vec::new() }
+            }
             Screen::Update => vec![Effect::ReadUpdate],
             _ => Vec::new(),
         }

@@ -21,6 +21,14 @@
 
 `v0.1.2-rc.1` 实机确认「关于」显示候选版本号，设置中没有在线更新入口。MTP 双向传输、sideload 进入和退出均复测通过。
 
+`v0.1.2-rc.2` 的文件传输提示和终端 TXT 导入已在 `.622(CN01)` 上通过实机验收。
+
+- 文件传输已开启、机主的内部存储仍待解密时，「设置 → 文件传输」显示「已开启，等待解密」。解密后，电脑可以看到内部存储。
+- 在电脑上将 UTF-8 编码的 `.txt` 文件复制到内部存储，然后点手机「高级 → 终端」右上角的「导入 TXT」。选择器每次从内部存储顶层（`/sdcard`）打开，也可进入 `Download` 等子目录。支持最大 2 MiB 的文件和 Windows 换行。
+- 选中文件后可以在草稿中增删、修改命令。点返回即丢弃，点「发送并执行」才会在当前终端运行，原 TXT 保持原样。如果终端正忙，草稿会保留，等提示符回来后再点一次发送。
+
+`v0.1.2-rc.3` 的屏幕键盘已在 `.622(CN01)` 上通过实机验收。空心 Shift 箭头表示小写。点一次变为实心箭头，下一个字母大写后自动回到小写。输入字母前再点一次可锁定大写，箭头下方会出现横线。切到数字或符号再返回仍保持锁定，再点一次 Shift 回到小写。实心箭头中间的漏白已修复。
+
 本移植版已移除 Recovery 内的 Wi‑Fi、系统在线更新和 Skyward 自更新。「高级 → 系统更新状态」显示本机系统版本和 A/B 快照状态，并在有待合并快照时提供合并操作。完整备份与还原、双系统和跨固件版本兼容性仍待实机验证。每次重新进入 Recovery 后，如需访问受凭据保护的数据，需要再次解锁。
 
 ## 移植方式
@@ -36,13 +44,13 @@
 ```bash
 bash ports/pkj110/build.sh \
   '/path/to/stock-recovery.img' \
-  target/PKJ110-622-Skyward-v0.1.2-rc.2.img
+  target/PKJ110-622-Skyward-v0.1.2-rc.3.img
 ```
 
 `stock-recovery.img` 取自 `PKJ110_15.0.1.622.zip`。构建脚本校验底包，产物应为 `104857600` 字节，并打印 SHA-256。已有 WSL Ubuntu 环境时，也可从源码根目录运行下面的命令。脚本会安装所需工具，并从仓库旁的 `官方相关文件/recovery.img` 读取底包。
 
 ```bash
-bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-v0.1.2-rc.2.img
+bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-v0.1.2-rc.3.img
 ```
 
 工作区可以整目录移动。保留源码目录和同级 `官方相关文件/recovery.img` 的位置关系，进入新路径下的源码目录后运行相同的构建命令。
@@ -53,7 +61,9 @@ bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-v0.1.2-rc.2.img
 
 | 镜像 | SHA-256 |
 | --- | --- |
-| 已通过本轮实机回归的 `PKJ110-622-Skyward-v0.1.2-rc.1.img` | `c61f0270c775c97e43d54c111c9c87d4fbf6dd96f9d3196a995b039683ce1780` |
+| 已实测三态 Shift 键的 `PKJ110-622-Skyward-v0.1.2-rc.3.img` | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
+| 已实测 MTP 等待解密和终端 TXT 导入的 `PKJ110-622-Skyward-v0.1.2-rc.2.img` | `2ca8b766f7b34bdb132da5d763d023963523fbf1480af9a77f2562ec24fdfbf6` |
+| 已通过实机回归的 `PKJ110-622-Skyward-v0.1.2-rc.1.img` | `c61f0270c775c97e43d54c111c9c87d4fbf6dd96f9d3196a995b039683ce1780` |
 | `.622` 原厂 `recovery.img` | `0e7a70cc6c1c0c8ef63763a2b9efd818cb4b4258ba329503bd7d7d212ee69108` |
 | 已实测的 `PKJ110-622-Skyward-app-thaw-auto-rollback-test1.img` | `982d61abcfab11b13fcb96233e8c0089d03b41a955905483684a91728152d2ca` |
 | 已实测的 `PKJ110-622-Skyward-decrypt-feedback-test1.img` | `d5a89beab4aea131a54f492045eec0295a587bb0075f5a61e8eda552eb2620ad` |

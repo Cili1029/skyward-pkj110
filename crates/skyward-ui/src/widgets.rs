@@ -2287,15 +2287,56 @@ fn fitted_px(c: &Canvas, face: &Face, text: &str, most: f32, least: f32, room: f
 }
 
 /// Which keys the on-screen keyboard shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Layer {
+    #[default]
     Letters,
-    /// Capitals, for the next letter typed.
-    Shifted,
     /// Digits and the common symbols.
     Digits,
     /// The rest of the ASCII symbols.
     Symbols,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum LetterCase {
+    #[default]
+    Lower,
+    UpperOnce,
+    CapsLock,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Keyboard {
+    pub layer: Layer,
+    case: LetterCase,
+}
+
+impl Keyboard {
+    fn letter(self, ch: char) -> char {
+        if self.case == LetterCase::Lower { ch } else { ch.to_ascii_uppercase() }
+    }
+
+    /// Resolve the key before the page receives it. Digits and punctuation
+    /// leave the case of the next letter alone.
+    pub fn press(&mut self, cap: Cap) -> Cap {
+        match cap {
+            Cap::Shift => self.case = match self.case {
+                LetterCase::Lower => LetterCase::UpperOnce,
+                LetterCase::UpperOnce => LetterCase::CapsLock,
+                LetterCase::CapsLock => LetterCase::Lower,
+            },
+            Cap::Show(layer) => self.layer = layer,
+            Cap::Char(ch) if ch.is_ascii_alphabetic() => {
+                let ch = self.letter(ch);
+                if self.case == LetterCase::UpperOnce {
+                    self.case = LetterCase::Lower;
+                }
+                return Cap::Char(ch);
+            }
+            _ => {}
+        }
+        cap
+    }
 }
 
 /// A key of the on-screen keyboard.
@@ -2314,7 +2355,7 @@ pub enum Cap {
 /// digit and symbol layers hold every printable ASCII character.
 fn rows(layer: Layer) -> [&'static str; 3] {
     match layer {
-        Layer::Letters | Layer::Shifted => ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+        Layer::Letters => ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
         Layer::Digits => ["1234567890", "-/:;()$&@\"", ".,?!'"],
         Layer::Symbols => ["[]{}#%^*+=", "_\\|~<>`", ".,?!'"],
     }
@@ -2344,7 +2385,8 @@ pub fn keyboard_height(t: &Theme) -> f32 {
 /// key answers a touch, the gaps between keys shared out among their
 /// neighbours.
 #[allow(clippy::too_many_arguments)]
-pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: Layer, pressed: Option<Cap>, enter: &str) -> Vec<(Rect, Cap)> {
+pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, keyboard: Keyboard, pressed: Option<Cap>, enter: &str) -> Vec<(Rect, Cap)> {
+    let layer = keyboard.layer;
     let m = &t.m;
     let w = m.w as f32;
     let kb_w = w.min(m.dp(680.0));
@@ -2373,7 +2415,7 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
     }
     let (left, right) = (kb_x + pad, kb_x + kb_w - pad - side_w);
     let shift = match layer {
-        Layer::Letters | Layer::Shifted => Cap::Shift,
+        Layer::Letters => Cap::Shift,
         Layer::Digits => Cap::Show(Layer::Symbols),
         Layer::Symbols => Cap::Show(Layer::Digits),
     };
@@ -2387,7 +2429,7 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
     }
     keys.push((Rect::new(right, row_top(2), side_w, kh), Cap::Backspace));
     let switch = match layer {
-        Layer::Letters | Layer::Shifted => Cap::Show(Layer::Digits),
+        Layer::Letters => Cap::Show(Layer::Digits),
         Layer::Digits | Layer::Symbols => Cap::Show(Layer::Letters),
     };
     // The return key is as wide as its word takes, of the room the space
@@ -2408,7 +2450,7 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
         let plain = matches!(cap, Cap::Char(_) | Cap::Space);
         let base = match cap {
             Cap::Enter => t.pal.accent,
-            Cap::Shift if layer == Layer::Shifted => key,
+            Cap::Shift if keyboard.case != LetterCase::Lower => key,
             _ if plain => key,
             _ => side,
         };
@@ -2420,7 +2462,7 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
         let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
         match cap {
             Cap::Char(ch) => {
-                let label = if layer == Layer::Shifted { ch.to_ascii_uppercase() } else { ch };
+                let label = keyboard.letter(ch);
                 c.text_center(&f.heading, &label.to_string(), cx, cy, glyph_px, ink);
             }
             Cap::Space => c.text_center_in(&f.body, l.pick(texts::keyboard::SPACE), cx, cy, m.sub_px, ink, r.w - inset * 2.0),
@@ -2429,8 +2471,9 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
             Cap::Show(Layer::Symbols) => c.text_center(&f.heading, "#+=", cx, cy, m.sub_px, ink),
             Cap::Show(_) => c.text_center(&f.heading, "abc", cx, cy, m.sub_px, ink),
             Cap::Shift => {
-                // An upward arrow, solid while the next letter is a capital.
+                // Outline for lowercase, solid for capitals, with a bar for Caps Lock.
                 let s = m.dp(9.0);
+                let cy = if keyboard.case == LetterCase::CapsLock { cy - m.dp(2.0) } else { cy };
                 let pts = [
                     (cx, cy - s),
                     (cx + s, cy),
@@ -2440,10 +2483,12 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
                     (cx - s * 0.45, cy),
                     (cx - s, cy),
                 ];
-                if layer == Layer::Shifted {
-                    c.fill_convex(&pts[..3], ink);
-                    c.fill_convex(&[pts[0], pts[6], pts[5]], ink);
-                    c.fill_rect(cx - s * 0.45, cy - m.dp(0.5), s * 0.9, s * 0.9 + m.dp(0.5), ink);
+                if keyboard.case != LetterCase::Lower {
+                    c.fill_convex(&[pts[0], pts[1], pts[6]], ink);
+                    c.fill_rect(cx - s * 0.45, cy - 1.0, s * 0.9, s * 0.9 + 1.0, ink);
+                    if keyboard.case == LetterCase::CapsLock {
+                        c.fill_rect(cx - s * 0.65, cy + s * 0.9 + m.dp(2.0), s * 1.3, m.dp(2.0), ink);
+                    }
                 } else {
                     for k in 0..pts.len() {
                         let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
@@ -2845,8 +2890,8 @@ mod tests {
         let enter = |keys: &[(Rect, Cap)]| keys.iter().find(|(_, cap)| *cap == Cap::Enter).unwrap().0;
         let space = |keys: &[(Rect, Cap)]| keys.iter().find(|(_, cap)| *cap == Cap::Space).unwrap().0;
         let top = 2608.0 - keyboard_height(&t);
-        let plain = keyboard(&mut c, &t, &f, Lang::En, top, Layer::Letters, None, "Done");
-        let wide = keyboard(&mut c, &t, &f, Lang::En, top, Layer::Letters, None, "Rename this file");
+        let plain = keyboard(&mut c, &t, &f, Lang::En, top, Keyboard::default(), None, "Done");
+        let wide = keyboard(&mut c, &t, &f, Lang::En, top, Keyboard::default(), None, "Rename this file");
         assert!(enter(&wide).w > enter(&plain).w && space(&wide).w < space(&plain).w);
         assert_eq!(enter(&wide).x + enter(&wide).w, enter(&plain).x + enter(&plain).w, "from the same right end");
         assert!(space(&wide).w > enter(&wide).w, "and the space bar stays the widest key");
@@ -2863,6 +2908,27 @@ mod tests {
     }
 
     #[test]
+    fn shift_has_a_solid_head_for_capitals_and_a_separate_lock_bar() {
+        let f = crate::font::bundled();
+        for dark in [false, true] {
+            let t = if dark { Theme::dark(800, 1600, 2.0) } else { Theme::light(800, 1600, 2.0) };
+            let mut state = Keyboard::default();
+            for (solid, bar) in [(false, false), (true, false), (true, true)] {
+                let mut c = Canvas::new(800, 520);
+                let keys = keyboard(&mut c, &t, &f, Lang::En, 0.0, state, None, "Enter");
+                let (cx, cy) = keys.iter().find(|(_, cap)| *cap == Cap::Shift).unwrap().0.centre();
+                let ink_at = |dy| {
+                    let offset = (((cy + t.m.dp(dy)) as u32 * c.w + cx as u32) * 4) as usize;
+                    if dark { c.data[offset] > 200 } else { c.data[offset] < 50 }
+                };
+                assert_eq!(ink_at(-4.0), solid, "centre of the arrowhead");
+                assert_eq!(ink_at(9.0), bar, "lock bar");
+                state.press(Cap::Shift);
+            }
+        }
+    }
+
+    #[test]
     fn every_language_s_words_on_keys_and_sliders_stay_legible() {
         let t = Theme::light(1200, 2608, 3.0);
         let f = crate::font::bundled();
@@ -2874,7 +2940,7 @@ mod tests {
             let enters =
                 [texts::page::DECRYPT, texts::common::DONE, texts::search::SEARCH, texts::keyboard::ENTER, texts::keyboard::NEW_LINE];
             for enter in enters {
-                keyboard(&mut c, &t, &f, l, 1000.0, Layer::Letters, None, l.pick(enter));
+                keyboard(&mut c, &t, &f, l, 1000.0, Keyboard::default(), None, l.pick(enter));
             }
             keypad(&mut c, &t, &f, l, 1000.0, None);
             let slides: Vec<&str> = file["confirm"].as_table().unwrap().values().map(|text| text.as_str().unwrap()).collect();

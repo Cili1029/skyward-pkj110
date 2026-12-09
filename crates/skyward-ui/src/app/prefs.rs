@@ -401,6 +401,21 @@ mod tests {
     use crate::app::testing::*;
 
     #[test]
+    fn transfer_waits_for_the_owner_to_unlock_only_while_enabled() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        for (on, user, waiting) in [(true, Some(0), true), (false, Some(0), false), (true, Some(10), false), (true, None, false)] {
+            app.state.file_transfer = on;
+            app.data_waiting(user.map(|id| (id, Keys::Digits)));
+            crate::canvas::watch_texts();
+            let cx = Ctx { t: &app.theme(), f: &f, info: &i, state: &app.state, term: None, band: None };
+            pages::settings(&cx);
+            let watched = crate::canvas::take_watched();
+            assert_eq!(watched.drawn.iter().any(|s| s.text.contains("已开启，等待解密")), waiting);
+        }
+    }
+
+    #[test]
     fn the_file_transfer_switch_has_the_runtime_follow_it() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);

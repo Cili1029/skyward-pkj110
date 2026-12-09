@@ -68,6 +68,10 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Mount => mount(cx),
         Screen::Install => install(cx),
         Screen::Choose(place) => choose(cx, place),
+        Screen::ChooseTxt => {
+            let l = cx.state.lang;
+            listing(cx, &cx.state.txt_folder, place_name(l, Place::Storage), None, l.pick(texts::terminal::NO_TXT), Action::ChooseEntry, l.pick(texts::terminal::IMPORT_TXT))
+        }
         Screen::Installing => installing(cx),
         Screen::About => about(cx),
         Screen::Specs => specs(cx),
@@ -81,7 +85,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
         Screen::Permissions => permissions(cx),
-        Screen::Editor => editor(cx),
+        Screen::Editor | Screen::CommandDraft => editor(cx, screen == Screen::CommandDraft),
         Screen::Terminal => terminal(cx),
         Screen::Relabel => relabel(cx),
         Screen::AppThaw => app_thaw(cx),
@@ -343,7 +347,9 @@ pub fn settings(cx: &Ctx) -> Frame {
     y = widgets::section(&mut c, t, f, general.bottom, "USB");
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
-    y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(texts::settings::FILE_TRANSFER_NOTE));
+    let waiting = s.file_transfer && matches!(s.data, Data::Closed | Data::Opening | Data::Locked { user: 0, .. });
+    let note = if waiting { texts::settings::FILE_TRANSFER_WAITING } else { texts::settings::FILE_TRANSFER_NOTE };
+    y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(note));
     y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::DEBUGGING));
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
@@ -662,7 +668,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     let bottom = match keys {
         Keys::Letters => {
             let top = m.h as f32 - widgets::keyboard_height(t);
-            let caps = widgets::keyboard(&mut c, t, f, l, top, s.layer, s.key_held(), l.pick(texts::page::DECRYPT));
+            let caps = widgets::keyboard(&mut c, t, f, l, top, s.keyboard, s.key_held(), l.pick(texts::page::DECRYPT));
             if !checking {
                 out.extend(caps.into_iter().map(|(rect, cap)| Hit { rect, action: Action::Type(cap) }));
             }
@@ -1432,7 +1438,7 @@ pub fn wipe(cx: &Ctx) -> Frame {
 /// is, and its keys as touch targets.
 fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, out: &mut Vec<Hit>) -> f32 {
     let top = t.m.h as f32 - widgets::keyboard_height(t);
-    let keys = widgets::keyboard(c, t, f, s.lang, top, s.layer, s.key_held(), enter);
+    let keys = widgets::keyboard(c, t, f, s.lang, top, s.keyboard, s.key_held(), enter);
     out.extend(keys.into_iter().map(|(rect, cap)| Hit { rect, action: Action::Type(cap) }));
     top
 }
@@ -2369,7 +2375,7 @@ fn listing(
 /// drawn as the row comes into view.
 pub fn row(screen: Screen, cx: &Ctx, i: usize, c: &mut Canvas) {
     match screen {
-        Screen::Files | Screen::Choose(_) => {
+        Screen::Files | Screen::Choose(_) | Screen::ChooseTxt => {
             let folder = cx.state.folder(screen);
             let entries = folder.entries.as_ref().expect("a folder listed draws its rows");
             files::row(c, cx.t, cx.f, cx.state.lang, &entries[i], folder.listed, cx.state.zone());
@@ -2572,6 +2578,18 @@ pub fn file_job(cx: &Ctx) -> Frame {
     Frame { back: job.outcome.is_some(), ..Frame::new(t, c, out, title, top) }
 }
 
+/// A labelled action opposite Back on the terminal and draft pages.
+fn terminal_action(cx: &Ctx, c: &mut Canvas, label: Text, action: Action) -> Hit {
+    let (t, m, f) = (cx.t, &cx.t.m, cx.f);
+    let label = cx.state.lang.pick(label);
+    let width = c.text_width(&f.heading, label, m.label_px) + m.dp(28.0);
+    let rect = Rect::new(m.w as f32 - m.margin - width, m.back_cy - m.dp(22.0), width, m.dp(44.0));
+    let (x, y) = rect.centre();
+    c.fill_round_rect(rect.x, y - m.dp(16.0), width, m.dp(32.0), m.dp(16.0), t.pal.card);
+    c.text_center(&f.heading, label, x, y, m.label_px, t.pal.accent);
+    Hit { rect, action }
+}
+
 /// A shell on a terminal: the screen it writes, the keys a phone keyboard
 /// lacks, and the keyboard, every key of which goes to the shell.
 pub fn terminal(cx: &Ctx) -> Frame {
@@ -2579,6 +2597,7 @@ pub fn terminal(cx: &Ctx) -> Frame {
     let mut c = page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
+    out.push(terminal_action(cx, &mut c, texts::terminal::IMPORT_TXT, Action::ImportTxt));
     keyboard_hits(&mut c, t, f, s, s.lang.pick(texts::keyboard::ENTER), &mut out);
     let l = term::layout(t, f, top);
     term::draw(&mut c, t, f, &l, cx.term);
@@ -2591,7 +2610,7 @@ pub fn terminal(cx: &Ctx) -> Frame {
 /// A text file being edited: where it is, its lines wrapped on a card, the
 /// keys a phone keyboard lacks for moving the cursor, and the keyboard.
 /// Once it is changed, the round button saves it.
-pub fn editor(cx: &Ctx) -> Frame {
+pub fn editor(cx: &Ctx, draft: bool) -> Frame {
     let (t, f, s) = (cx.t, cx.f, cx.state);
     let ed = s.editor.as_ref().expect("the editor page shows a file");
     let mut c = page(cx);
@@ -2602,8 +2621,12 @@ pub fn editor(cx: &Ctx) -> Frame {
     let caret = editor::draw(&mut c, t, f, &l, ed);
     let keys = term::keys(&mut c, t, f, &l, &editor::EDITOR_KEYS, false);
     out.extend(keys.into_iter().map(|(rect, key)| Hit { rect, action: Action::TermKey(key) }));
-    let button = ed.changed.then_some((widgets::Glyph::Done, Action::SaveText));
-    Frame { scrollback: Some((l.card, l.pitch)), caret, button, ..Frame::new(t, c, out, s.lang.pick(texts::files::EDIT), t.m.content_top) }
+    if draft {
+        out.push(terminal_action(cx, &mut c, texts::terminal::SEND_DRAFT, Action::SendDraft));
+    }
+    let button = (!draft && ed.changed).then_some((widgets::Glyph::Done, Action::SaveText));
+    let title = if draft { texts::terminal::DRAFT } else { texts::files::EDIT };
+    Frame { scrollback: Some((l.card, l.pitch)), caret, button, ..Frame::new(t, c, out, s.lang.pick(title), t.m.content_top) }
 }
 
 /// The languages the pages speak, each named in itself, to speak another.

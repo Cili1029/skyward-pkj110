@@ -2360,6 +2360,12 @@ impl Pages<'_> {
                 }
             }
             Effect::ShellTo(folder) => self.shell_to(&folder, now)?,
+            Effect::RunDraft(text) => match self.shell.as_mut().map(|sh| sh.send_draft(&text)) {
+                Some(Ok(true)) => self.app.draft_submitted(now),
+                Some(Ok(false)) => self.app.draft_unavailable(true, now),
+                None => self.app.draft_unavailable(false, now),
+                Some(Err(e)) => self.app.report(&format!("{e:#}"), now),
+            },
             Effect::Haptic => self.vibrate(false),
             Effect::Ticks => self.vibrate(true),
             // The panel shows the last frame drawn, which is what is
@@ -2501,6 +2507,15 @@ impl Pages<'_> {
             Effect::OpenText(path) => {
                 let read = skyward_files::read_up_to(Path::new(&path), skyward_ui::editor::MAX_BYTES).map_err(|e| format!("{e:#}"));
                 self.app.text_opened(&self.fonts, path, read, now);
+            }
+            Effect::OpenCommandText(relative) => {
+                let path = in_place(Place::Storage, &relative);
+                if self.app.state.data.storage_open() {
+                    let read = skyward_files::read_up_to(&path, skyward_ui::editor::MAX_BYTES).map_err(|e| format!("{e:#}"));
+                    self.app.command_text_opened(&self.fonts, path.display().to_string(), read, now);
+                } else {
+                    self.app.report(self.app.state.lang.pick(skyward_ui::app::DECRYPT_FIRST), now);
+                }
             }
             // The folder is listed again, for the file's new size
             // and time.

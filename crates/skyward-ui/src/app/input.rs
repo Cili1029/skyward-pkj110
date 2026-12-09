@@ -234,7 +234,7 @@ impl App {
                     }
                     fx.extend(self.act(a, now));
                 }
-                Drag::Press { x, y, action: None, .. } if self.screen() == Screen::Editor => self.place_caret(f, x, y + scroll),
+                Drag::Press { x, y, action: None, .. } if matches!(self.screen(), Screen::Editor | Screen::CommandDraft) => self.place_caret(f, x, y + scroll),
                 Drag::History { pitch, .. } => {
                     // A finger lifted while still moving sends the rows
                     // gliding on.

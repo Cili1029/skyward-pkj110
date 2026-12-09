@@ -189,7 +189,7 @@ impl App {
             }
             Action::RenameEntry => {
                 self.state.new_name = self.state.file.as_ref().expect("the file page shows an entry").name.clone();
-                self.state.layer = Layer::Letters;
+                self.state.keyboard = Keyboard::default();
                 self.open(Screen::Rename);
             }
             Action::EditEntry => return vec![Effect::OpenText(self.entry_path())],
@@ -198,6 +198,9 @@ impl App {
                 return self.install_opened(self.entry_path(), size, now);
             }
             Action::SaveText => {
+                if self.screen() != Screen::Editor {
+                    return Vec::new();
+                }
                 let ed = self.state.editor.as_ref().expect("the editor page shows a file");
                 return vec![Effect::SaveText { path: ed.path.clone(), text: ed.text() }];
             }
@@ -320,9 +323,9 @@ impl App {
                 self.refresh();
             }
             Action::Type(cap) if self.screen() == Screen::Terminal => return self.term_typed(cap),
-            Action::Type(cap) if self.screen() == Screen::Editor => self.edit_typed(cap),
+            Action::Type(cap) if matches!(self.screen(), Screen::Editor | Screen::CommandDraft) => self.edit_typed(cap),
             Action::Type(cap) => return self.type_key(cap, now),
-            Action::TermKey(key) if self.screen() == Screen::Editor => {
+            Action::TermKey(key) if matches!(self.screen(), Screen::Editor | Screen::CommandDraft) => {
                 let ed = self.state.editor.as_mut().expect("the editor page shows a file");
                 match key {
                     TermKey::Tab => ed.insert('\t'),
@@ -376,16 +379,36 @@ impl App {
                 let folder = self.state.files.path.clone();
                 let running = self.term.as_ref().is_some_and(|term| term.running);
                 self.open(Screen::Terminal);
-                self.state.layer = Layer::Letters;
+                self.state.keyboard = Keyboard::default();
                 if running {
                     return vec![Effect::ShellTo(folder)];
                 }
                 self.shell_folder = folder.clone();
                 return vec![Effect::StartShell(folder)];
             }
+            Action::ImportTxt => {
+                if !self.state.data.storage_open() {
+                    self.say(l.pick(DECRYPT_FIRST), now);
+                } else if self.term.as_ref().is_some_and(|term| term.running) {
+                    self.state.txt_folder = Folder::new("");
+                    self.open(Screen::ChooseTxt);
+                    return vec![Effect::ReadPlace(Place::Storage, String::new())];
+                } else {
+                    self.say(l.pick(texts::terminal::SHELL_STOPPED), now);
+                }
+            }
+            Action::SendDraft => {
+                if self.screen() == Screen::CommandDraft && let Some(ed) = &self.state.editor {
+                    return vec![Effect::RunDraft(ed.text())];
+                }
+            }
             Action::ChooseEntry(i) => {
                 let screen = self.screen();
-                let Screen::Choose(place) = screen else { unreachable!("only a place's folder is chosen in") };
+                let place = match screen {
+                    Screen::Choose(place) => place,
+                    Screen::ChooseTxt => Place::Storage,
+                    _ => unreachable!("only a place's folder is chosen in"),
+                };
                 let folder = self.state.folder(screen);
                 let entry = folder.entry(i).clone();
                 let path = folder.inside(&entry.name);
@@ -395,6 +418,7 @@ impl App {
                         self.state.folder_mut(screen).leave(scroll);
                         return vec![Effect::ReadPlace(place, path)];
                     }
+                    FileKind::File if screen == Screen::ChooseTxt => return vec![Effect::OpenCommandText(path)],
                     FileKind::File | FileKind::Link { folder: false, .. } => return self.install_file(place, path, entry.size, now),
                     FileKind::Special => unreachable!("a place lists no special files"),
                 }
@@ -404,6 +428,7 @@ impl App {
                 if let Some(path) = self.state.folder(screen).ancestor(depth) {
                     return vec![match screen {
                         Screen::Choose(place) => Effect::ReadPlace(place, path),
+                        Screen::ChooseTxt => Effect::ReadPlace(Place::Storage, path),
                         _ => Effect::ReadDir(path),
                     }];
                 }
@@ -423,18 +448,13 @@ impl App {
         }
     }
 
-    /// A key of the on-screen keyboard. A capital lasts one letter; return
-    /// opens the first result of a search, and runs a terminal's command.
+    /// A key in the search, rename or credential field.
     fn type_key(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
-        let (l, layer) = (self.state.lang, self.state.layer);
-        match cap {
+        let (l, keyboard) = (self.state.lang, self.state.keyboard);
+        match self.state.keyboard.press(cap) {
             Cap::Char(ch) => {
-                let shifted = self.state.layer == Layer::Shifted;
-                self.typing().push(if shifted { ch.to_ascii_uppercase() } else { ch });
+                self.typing().push(ch);
                 self.edits += 1;
-                if shifted {
-                    self.state.layer = Layer::Letters;
-                }
             }
             Cap::Space => {
                 self.typing().push(' ');
@@ -444,10 +464,7 @@ impl App {
                 self.typing().pop();
                 self.edits += 1;
             }
-            Cap::Shift => {
-                self.state.layer = if self.state.layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted };
-            }
-            Cap::Show(layer) => self.state.layer = layer,
+            Cap::Shift | Cap::Show(_) => {}
             Cap::Enter => match self.screen() {
                 Screen::Search => {
                     if let Some(first) = search::find_on(&self.state.search, l, |screen| self.state.offers(screen)).first() {
@@ -479,7 +496,7 @@ impl App {
         }
         // What is typed shows above the keyboard, which stays as it was
         // while its keys do.
-        if matches!(cap, Cap::Char(_) | Cap::Space | Cap::Backspace) && self.state.layer == layer {
+        if matches!(cap, Cap::Char(_) | Cap::Space | Cap::Backspace) && self.state.keyboard == keyboard {
             let t = self.theme();
             self.refresh_rows(0, (t.m.h as f32 - widgets::keyboard_height(&t)).floor() as u32);
         } else {
@@ -659,6 +676,7 @@ mod tests {
 
     #[test]
     fn shift_makes_one_capital_and_the_layers_switch() {
+        use crate::widgets::Layer;
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Search, &f, &i);
         tap(&mut app, &f, &i, Action::Type(Cap::Shift));
@@ -671,7 +689,17 @@ mod tests {
         tap(&mut app, &f, &i, Action::Type(Cap::Space));
         assert_eq!(app.state.search, "Ab1| ");
         tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Letters)));
-        assert_eq!(app.state.layer, Layer::Letters);
+        assert_eq!(app.state.keyboard, Keyboard::default());
+        tap(&mut app, &f, &i, Action::Type(Cap::Shift));
+        tap(&mut app, &f, &i, Action::Type(Cap::Shift));
+        type_text(&mut app, &f, &i, "cd");
+        tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Digits)));
+        type_text(&mut app, &f, &i, "2");
+        tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Letters)));
+        type_text(&mut app, &f, &i, "e");
+        tap(&mut app, &f, &i, Action::Type(Cap::Shift));
+        type_text(&mut app, &f, &i, "f");
+        assert_eq!(app.state.search, "Ab1| CD2Ef");
     }
 
     #[test]

@@ -76,13 +76,12 @@ impl Term {
         screen.set_scrollback(at);
     }
 
-    /// What a key of the keyboard sends; `shifted` makes a letter a
-    /// capital. Ctrl held turns a character into its control code.
-    pub fn typed(&mut self, cap: Cap, shifted: bool) -> Vec<u8> {
+    /// Encode a key after the keyboard has applied its case. Ctrl held turns
+    /// a character into its control code.
+    pub fn typed(&mut self, cap: Cap) -> Vec<u8> {
         let ctrl = std::mem::take(&mut self.ctrl);
         match cap {
             Cap::Char(ch) => {
-                let ch = if shifted { ch.to_ascii_uppercase() } else { ch };
                 match control(ch).filter(|_| ctrl) {
                     Some(code) => vec![code],
                     None => ch.to_string().into_bytes(),
@@ -326,13 +325,13 @@ mod tests {
     #[test]
     fn keys_send_what_a_terminal_sends() {
         let mut term = Term::new(24, 80);
-        assert_eq!(term.typed(Cap::Char('l'), false), b"l");
-        assert_eq!(term.typed(Cap::Char('l'), true), b"L");
-        assert_eq!(term.typed(Cap::Char('/'), false), b"/");
-        assert_eq!(term.typed(Cap::Space, false), b" ");
-        assert_eq!(term.typed(Cap::Backspace, false), [0x7f]);
-        assert_eq!(term.typed(Cap::Enter, false), b"\r");
-        assert!(term.typed(Cap::Show(Layer::Digits), false).is_empty());
+        assert_eq!(term.typed(Cap::Char('l')), b"l");
+        assert_eq!(term.typed(Cap::Char('L')), b"L");
+        assert_eq!(term.typed(Cap::Char('/')), b"/");
+        assert_eq!(term.typed(Cap::Space), b" ");
+        assert_eq!(term.typed(Cap::Backspace), [0x7f]);
+        assert_eq!(term.typed(Cap::Enter), b"\r");
+        assert!(term.typed(Cap::Show(Layer::Digits)).is_empty());
         assert_eq!(term.key(TermKey::Esc), [0x1b]);
         assert_eq!(term.key(TermKey::Tab), b"\t");
     }
@@ -342,14 +341,14 @@ mod tests {
         let mut term = Term::new(24, 80);
         assert!(term.key(TermKey::Ctrl).is_empty());
         assert!(term.ctrl);
-        assert!(term.typed(Cap::Show(Layer::Digits), false).is_empty(), "changing the layer keeps it held");
-        assert_eq!(term.typed(Cap::Char('c'), false), [0x03]);
+        assert!(term.typed(Cap::Show(Layer::Digits)).is_empty(), "changing the layer keeps it held");
+        assert_eq!(term.typed(Cap::Char('c')), [0x03]);
         assert!(!term.ctrl, "it lasts one key");
-        assert_eq!(term.typed(Cap::Char('c'), false), b"c");
+        assert_eq!(term.typed(Cap::Char('c')), b"c");
         term.key(TermKey::Ctrl);
-        assert_eq!(term.typed(Cap::Char('['), false), [0x1b]);
+        assert_eq!(term.typed(Cap::Char('[')), [0x1b]);
         term.key(TermKey::Ctrl);
-        assert_eq!(term.typed(Cap::Char('1'), false), b"1", "a digit has no control code");
+        assert_eq!(term.typed(Cap::Char('1')), b"1", "a digit has no control code");
         term.key(TermKey::Ctrl);
         term.key(TermKey::Ctrl);
         assert!(!term.ctrl, "a second press lets it go");

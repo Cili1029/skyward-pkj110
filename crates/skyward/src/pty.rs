@@ -21,6 +21,8 @@ pub struct Shell {
     child: Child,
     /// Readable once the shell has ended.
     ended: OwnedFd,
+    prompt: crate::command_draft::Prompt,
+    draft: Option<tempfile::TempPath>,
 }
 
 impl Shell {
@@ -52,7 +54,7 @@ impl Shell {
             .env("TERM", "xterm-256color")
             .env("HOME", "/")
             .env("HOSTNAME", codename)
-            .env("PS1", "${HOSTNAME}:${PWD:-?} # ")
+            .env("PS1", crate::command_draft::PS1)
             // The socket init made for the recovery service means nothing to
             // what the shell runs.
             .env_remove("ANDROID_SOCKET_recovery")
@@ -73,7 +75,7 @@ impl Shell {
             return Err(io::Error::last_os_error()).context("watch the shell");
         }
         let ended = unsafe { OwnedFd::from_raw_fd(ended as RawFd) };
-        Ok(Shell { master: File::from(master), child, ended })
+        Ok(Shell { master: File::from(master), child, ended, prompt: crate::command_draft::Prompt::new(), draft: None })
     }
 
     /// What to wait on: the shell writing, and the shell ending.
@@ -88,20 +90,24 @@ impl Shell {
         let mut buf = [0u8; 16 * 1024];
         loop {
             match self.master.read(&mut buf) {
-                Ok(0) => return Ok(out),
+                Ok(0) => break,
                 Ok(n) => out.extend_from_slice(&buf[..n]),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock || e.raw_os_error() == Some(libc::EIO) => return Ok(out),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock || e.raw_os_error() == Some(libc::EIO) => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => return Err(e).context("read what the shell wrote"),
             }
         }
+        self.prompt.output(&out);
+        Ok(out)
     }
 
     /// Send the shell what was typed.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.prompt.input(bytes);
         let mut at = 0;
         while at < bytes.len() {
             match self.master.write(&bytes[at..]) {
+                Ok(0) => bail!("the terminal stopped accepting input"),
                 Ok(n) => at += n,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     let mut room = libc::pollfd { fd: self.master.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
@@ -137,6 +143,16 @@ impl Shell {
     /// typed on its line is cleared, and the command shows as if typed.
     pub fn change_to(&mut self, folder: &str) -> Result<()> {
         self.write(&cd(folder))
+    }
+
+    pub fn send_draft(&mut self, text: &str) -> Result<bool> {
+        if !self.prompt.ready() || !self.waiting()? {
+            return Ok(false);
+        }
+        let (path, line) = crate::command_draft::stage(Path::new(skyward_sys::RUN), text)?;
+        self.write(line.as_bytes())?;
+        self.draft = Some(path);
+        Ok(true)
     }
 }
 

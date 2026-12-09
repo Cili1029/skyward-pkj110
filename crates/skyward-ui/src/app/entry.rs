@@ -60,20 +60,36 @@ impl App {
     /// opens on the editor page, wrapped to its card; anything else is
     /// turned down, saying why.
     pub fn text_opened(&mut self, f: &Fonts, path: String, read: Result<Option<Vec<u8>>, String>, now: u64) {
+        self.open_editor(f, path, read, Screen::Editor, now);
+    }
+
+    pub fn command_text_opened(&mut self, f: &Fonts, path: String, read: Result<Option<Vec<u8>>, String>, now: u64) {
+        if self.screen() == Screen::ChooseTxt {
+            self.open_editor(f, path, read, Screen::CommandDraft, now);
+        }
+    }
+
+    fn open_editor(&mut self, f: &Fonts, path: String, read: Result<Option<Vec<u8>>, String>, screen: Screen, now: u64) {
         let l = self.state.lang;
         let bytes = match read {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return self.say(l.pick(texts::toast::TOO_BIG_TO_EDIT), now),
             Err(why) => return self.report(&texts::toast::read_failed(l, why), now),
         };
-        let Some(text) = String::from_utf8(bytes).ok().filter(|text| !text.contains('\0')) else {
+        let Some(mut text) = String::from_utf8(bytes).ok().filter(|text| !text.contains('\0')) else {
             return self.say(l.pick(texts::toast::NOT_TEXT), now);
         };
+        if screen == Screen::CommandDraft {
+            text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+            // Picking finishes here: both Cancel and Send return to the same shell.
+            self.leave(false);
+            self.stack.pop();
+        }
         let l = editor::layout(&self.theme(), f);
         self.state.editor = Some(Editor::new(path, &text, l.cols as usize, l.rows as usize));
-        self.state.layer = Layer::Letters;
+        self.state.keyboard = Keyboard::default();
         self.unsaved_warned = None;
-        self.open(Screen::Editor);
+        self.open(screen);
     }
 
     /// How writing the file the editor page shows went: done, it stands as
@@ -105,23 +121,18 @@ impl App {
     /// goes in at the cursor, Enter breaks the line there and backspace
     /// takes away what is before it; the layer keys change the keyboard.
     pub(super) fn edit_typed(&mut self, cap: Cap) {
-        let layer = self.state.layer;
+        let keyboard = self.state.keyboard;
         let ed = self.state.editor.as_mut().expect("the editor page shows a file");
-        match cap {
-            Cap::Char(ch) if layer == Layer::Shifted => {
-                ed.insert(ch.to_ascii_uppercase());
-                self.state.layer = Layer::Letters;
-            }
+        match self.state.keyboard.press(cap) {
             Cap::Char(ch) => ed.insert(ch),
             Cap::Space => ed.insert(' '),
             Cap::Backspace => ed.backspace(),
             Cap::Enter => ed.newline(),
-            Cap::Shift => self.state.layer = if layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted },
-            Cap::Show(shown) => self.state.layer = shown,
+            Cap::Shift | Cap::Show(_) => {}
         }
         self.edits += 1;
         // The keyboard stays as it was while its keys do.
-        if self.state.layer == layer {
+        if self.state.keyboard == keyboard {
             self.refresh_text();
         } else {
             self.refresh();
@@ -231,7 +242,7 @@ mod tests {
         assert_eq!(keys, editor::EDITOR_KEYS.map(Action::TermKey));
         tap(&mut app, &f, &i, Action::Type(Cap::Shift));
         tap(&mut app, &f, &i, Action::Type(Cap::Char('x')));
-        assert_eq!(app.state.layer, Layer::Letters, "a capital lasts one letter");
+        assert_eq!(app.state.keyboard, Keyboard::default(), "a capital lasts one letter");
         tap(&mut app, &f, &i, Action::Type(Cap::Space));
         tap(&mut app, &f, &i, Action::TermKey(TermKey::Tab));
         tap(&mut app, &f, &i, Action::Type(Cap::Enter));

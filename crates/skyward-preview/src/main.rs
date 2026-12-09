@@ -605,7 +605,7 @@ fn main() -> Result<()> {
             let (rows, cols) = app.term_size(&fonts);
             app.term_started(rows, cols);
             app.term_output(SHELL_SAMPLE);
-            app.state.layer = Layer::Symbols;
+            app.state.keyboard.layer = Layer::Symbols;
         }),
         ("124-editor-light", Screen::Files, false, &|app| {
             app.text_opened(&fonts, "/data/adb/service.d/tune.sh".into(), Ok(Some(EDITOR_SAMPLE.into())), 0);
@@ -613,7 +613,7 @@ fn main() -> Result<()> {
         ("125-editor-dark-symbols", Screen::Files, true, &|app| {
             let path = "/vendor/etc/init/hw/init.target.performance.rc";
             app.text_opened(&fonts, path.into(), Ok(Some(EDITOR_SAMPLE.into())), 0);
-            app.state.layer = Layer::Symbols;
+            app.state.keyboard.layer = Layer::Symbols;
         }),
         ("127-relabel-light", Screen::Relabel, false, &|_| {}),
         ("128-relabel-dark-closed", Screen::Relabel, true, &|app| app.state.data = Data::Closed),

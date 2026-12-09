@@ -22,7 +22,7 @@ use crate::settings::Settings;
 use crate::term::{self, Term, TermKey};
 use crate::texts;
 use crate::theme::Theme;
-use crate::widgets::{self, Bar, Bolt, Cap, Layer};
+use crate::widgets::{self, Bar, Bolt, Cap, Keyboard};
 use skyward_info::DeviceInfo;
 use skyward_install::{Event, ImageKind, Outcome, Place as FlashPlace, Reflash, Refusal, Stage, Target as FlashTarget};
 use skyward_systems::{Overview, Who};
@@ -84,6 +84,8 @@ pub enum Screen {
     /// A place's folders and the files in them that can be installed, to
     /// choose one.
     Choose(Place),
+    /// A TXT file in the owner's shared storage for the current terminal.
+    ChooseTxt,
     /// Installing a package, which the computer sends with `adb sideload`
     /// or which is a file chosen in a place, and how it went.
     Installing,
@@ -110,6 +112,7 @@ pub enum Screen {
     Permissions,
     /// A text file, changed on the screen's keyboard and then saved.
     Editor,
+    CommandDraft,
     Terminal,
     /// Giving the data partition's files the SELinux labels the installed
     /// system's rules give them: what it does and a swipe to start, then
@@ -292,6 +295,8 @@ pub enum Action {
     OpenEntry(usize),
     /// Open the terminal in the folder the file manager shows.
     TerminalHere,
+    ImportTxt,
+    SendDraft,
     /// Open the entry at this place in a place's folder: a folder to look
     /// in, or the file to install.
     ChooseEntry(usize),
@@ -456,6 +461,8 @@ pub enum Effect {
     ShellTo(String),
     /// Send these bytes to the shell, as typed.
     TermInput(Vec<u8>),
+    /// Submit the reviewed draft to the existing shell only if it is ready.
+    RunDraft(String),
     /// Copy or move an entry into a folder; with no choice made yet, a name
     /// taken there is told with [`App::file_clash`] instead of going on.
     Paste { op: FileOp, path: String, into: String, clash: Option<ClashChoice> },
@@ -469,6 +476,8 @@ pub enum Effect {
     /// [`editor::MAX_BYTES`] and one byte more, telling what it holds with
     /// [`App::text_opened`].
     OpenText(String),
+    /// Read a TXT relative to the owner's shared storage, into a transient editor.
+    OpenCommandText(String),
     /// Write `text` as the contents of the file at `path`, which keeps what
     /// it has beside them; how it went comes back with
     /// [`App::text_saved`].

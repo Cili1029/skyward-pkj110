@@ -292,6 +292,17 @@ impl App {
     /// the place's top, or could not: it becomes the folder shown to choose
     /// a file to install in, with what it holds that may be installed.
     pub fn set_place(&mut self, place: Place, folder: String, files: Result<Vec<FileRow>, String>, listed: i64) {
+        if place == Place::Storage && self.screen() == Screen::ChooseTxt {
+            let files = files.map(|entries| entries.into_iter().filter(|e| {
+                !e.name.starts_with('.') && match e.kind {
+                    FileKind::Folder { .. } => true,
+                    FileKind::File => std::path::Path::new(&e.name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt")),
+                    _ => false,
+                }
+            }).collect());
+            self.show_folder(Screen::ChooseTxt, folder, files, listed);
+            return;
+        }
         let files = files.map(|entries| entries.into_iter().filter(installable).collect());
         self.show_folder(Screen::Choose(place), folder, files, listed);
     }

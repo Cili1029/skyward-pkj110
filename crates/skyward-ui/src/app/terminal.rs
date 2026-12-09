@@ -14,6 +14,19 @@ pub enum TermEnd {
 }
 
 impl App {
+    /// Only a successful submission closes the draft. A busy shell never queues it.
+    pub fn draft_submitted(&mut self, now: u64) {
+        if self.screen() == Screen::CommandDraft {
+            self.back(now);
+            self.state.keyboard = Keyboard::default();
+        }
+    }
+
+    pub fn draft_unavailable(&mut self, busy: bool, now: u64) {
+        let message = if busy { texts::terminal::DRAFT_BUSY } else { texts::terminal::SHELL_STOPPED };
+        self.say(self.state.lang.pick(message), now);
+    }
+
     /// How many rows and columns the terminal's screen holds.
     pub fn term_size(&self, f: &Fonts) -> (u16, u16) {
         let t = self.theme();
@@ -53,21 +66,13 @@ impl App {
     /// the keyboard; every other key goes to the shell, and once the shell
     /// has ended, Enter starts another.
     pub(super) fn term_typed(&mut self, cap: Cap) -> Vec<Effect> {
-        match cap {
-            Cap::Shift => self.state.layer = if self.state.layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted },
-            Cap::Show(layer) => self.state.layer = layer,
-            _ => {}
-        }
-        let shifted = self.state.layer == Layer::Shifted;
-        if shifted && matches!(cap, Cap::Char(_)) {
-            self.state.layer = Layer::Letters;
-        }
+        let cap = self.state.keyboard.press(cap);
         self.refresh();
         let Some(term) = self.term.as_mut() else { return Vec::new() };
         if !term.running {
             return if cap == Cap::Enter { vec![Effect::StartShell(self.shell_folder.clone())] } else { Vec::new() };
         }
-        let bytes = term.typed(cap, shifted);
+        let bytes = term.typed(cap);
         if bytes.is_empty() {
             Vec::new()
         } else {
@@ -90,7 +95,7 @@ impl App {
     /// fewer than none: the terminal's screen back to what the shell wrote
     /// before, the editor's text to the lines before.
     pub(super) fn scroll_rows(&mut self, rows: isize) {
-        if self.screen() == Screen::Editor {
+        if matches!(self.screen(), Screen::Editor | Screen::CommandDraft) {
             self.state.editor.as_mut().expect("the editor page shows a file").scroll(-rows);
             self.refresh_text();
         } else if let Some(term) = self.term.as_mut() {
@@ -104,6 +109,48 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::testing::*;
+
+    #[test]
+    fn txt_import_starts_at_shared_storage_and_only_submits_the_edited_copy() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Terminal, W, H, PPD);
+        app.term_started(24, 80);
+        assert!(tap(&mut app, &f, &i, Action::ImportTxt).is_empty());
+        assert_eq!(app.screen(), Screen::Terminal);
+        assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::TermInput(b"\r".to_vec())]);
+        app.data_waiting(None);
+        app.state.storage = Folder::new("OTA");
+        let root = Effect::ReadPlace(Place::Storage, String::new());
+        let original = b"\xef\xbb\xbf  echo 'a b' \\\r\n\tc\r\necho last";
+        for cancel in [true, false] {
+            assert_eq!(tap(&mut app, &f, &i, Action::ImportTxt), vec![root.clone()]);
+            assert_eq!(app.screen(), Screen::ChooseTxt);
+            app.set_place(Place::Storage, "".into(), Ok(vec![entry("ota.zip", FileKind::File), entry("Download", FileKind::Folder { items: None })]), 0);
+            assert_eq!(tap(&mut app, &f, &i, Action::ChooseEntry(0)), vec![Effect::ReadPlace(Place::Storage, "Download".into())]);
+            app.set_place(Place::Storage, "Download".into(), Ok(vec![entry("cmd.TXT", FileKind::File)]), 0);
+            assert_eq!(tap(&mut app, &f, &i, Action::ChooseEntry(0)), vec![Effect::OpenCommandText("Download/cmd.TXT".into())]);
+            app.command_text_opened(&f, "/sdcard/Download/cmd.TXT".into(), Ok(Some(original.to_vec())), 0);
+            assert_eq!(app.screen(), Screen::CommandDraft);
+            for cap in [Cap::Char('x'), Cap::Backspace, Cap::Char('i'), Cap::Char('d'), Cap::Enter] {
+                assert!(tap(&mut app, &f, &i, Action::Type(cap)).is_empty());
+            }
+            assert!(app.frame(&f, &i).button.is_none());
+            if cancel {
+                assert!(app.key(Key::Back, 0).is_empty());
+            } else {
+                let run = Effect::RunDraft("id\n  echo 'a b' \\\n\tc\necho last".into());
+                assert_eq!(tap(&mut app, &f, &i, Action::SendDraft), vec![run.clone()]);
+                app.draft_unavailable(true, 1);
+                assert_eq!(app.screen(), Screen::CommandDraft);
+                assert_eq!(tap(&mut app, &f, &i, Action::SendDraft), vec![run]);
+                app.draft_submitted(2);
+                assert!(app.act(Action::SendDraft, 3).is_empty());
+            }
+            assert_eq!(app.screen(), Screen::Terminal);
+            assert!(app.state.editor.is_none());
+            assert_eq!(app.state.storage.path, "OTA");
+        }
+    }
 
     #[test]
     fn the_terminal_sends_every_key_to_its_shell() {

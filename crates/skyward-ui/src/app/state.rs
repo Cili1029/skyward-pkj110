@@ -115,8 +115,7 @@ pub struct State {
     pub code: String,
     /// What is typed in the search field.
     pub search: String,
-    /// The on-screen keyboard's layer.
-    pub layer: Layer,
+    pub keyboard: Keyboard,
     /// The key of the on-screen keyboard, or the choice of a list open over
     /// the page, a finger holds down.
     pub held: Option<Action>,
@@ -125,6 +124,8 @@ pub struct State {
     /// The folder of internal storage a file to install is chosen in, its
     /// path from the top of the storage.
     pub storage: Folder,
+    /// The TXT picker has its own history, starting at the MTP storage root.
+    pub txt_folder: Folder,
     /// The USB drive plugged in, as the runtime last found it, and the
     /// folder of it a file to install is chosen in, its path from the top
     /// of the drive.
@@ -225,10 +226,11 @@ impl Default for State {
             data: Data::Closed,
             code: String::new(),
             search: String::new(),
-            layer: Layer::Letters,
+            keyboard: Keyboard::default(),
             held: None,
             files: Folder::new("/"),
             storage: Folder::new(""),
+            txt_folder: Folder::new(""),
             usb_drive: None,
             drive: Folder::new(""),
             file: None,
@@ -271,6 +273,7 @@ impl State {
     pub fn folder(&self, screen: Screen) -> &Folder {
         match screen {
             Screen::Files => &self.files,
+            Screen::ChooseTxt => &self.txt_folder,
             Screen::Choose(Place::Storage) => &self.storage,
             Screen::Choose(Place::UsbDrive) => &self.drive,
             other => unreachable!("{other:?} lists no folder"),
@@ -280,6 +283,7 @@ impl State {
     pub(super) fn folder_mut(&mut self, screen: Screen) -> &mut Folder {
         match screen {
             Screen::Files => &mut self.files,
+            Screen::ChooseTxt => &mut self.txt_folder,
             Screen::Choose(Place::Storage) => &mut self.storage,
             Screen::Choose(Place::UsbDrive) => &mut self.drive,
             other => unreachable!("{other:?} lists no folder"),
