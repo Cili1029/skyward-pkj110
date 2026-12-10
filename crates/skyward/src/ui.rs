@@ -66,7 +66,9 @@ const TOUCH_WAIT: Duration = Duration::from_secs(5);
 /// many times: unlocking the storage takes a moment after the page that
 /// asked for it comes back, and the list can be read only once it is open.
 const THAW_RETRY: Duration = Duration::from_millis(250);
-const THAW_TRIES: u8 = 20;
+/// How often a page holding no list because the storage is still locked asks.
+const THAW_ASLEEP: Duration = Duration::from_secs(1);
+const THAW_TRIES: u8 = 60;
 
 /// What the thaw page is told when the list still could not be read after
 /// waiting for the storage below it.
@@ -1750,7 +1752,9 @@ impl<'a> Pages<'a> {
         let until_due = self.app.deadline(now).map(|d| d.saturating_sub(now) as i32);
         // A resting panel turns off once its rest is over.
         let rest_left = self.rested_at.map(|at| REST.saturating_sub(at.elapsed()).as_millis() as i32);
-        let timeout = if ahead { 0 } else { until_due.into_iter().chain(rest_left).min().map_or(1000, |t| t.clamp(floor, 1000)) };
+        // The thaw page asks for its list again on its own clock.
+        let thaw_left = self.thaw_retry.map(|(at, _)| at.saturating_duration_since(Instant::now()).as_millis() as i32);
+        let timeout = if ahead { 0 } else { until_due.into_iter().chain(rest_left).chain(thaw_left).min().map_or(1000, |t| t.clamp(floor, 1000)) };
         sleeper.allow(self.may_sleep()?);
         let mut fds = vec![self.inputs.fd(), uevents.fd(), sleeper.fd()];
         if let Some(fd) = self.app_metadata.fd() {
@@ -2169,18 +2173,20 @@ impl Pages<'_> {
 
     fn app_thaw_idle(&self) -> Result<()> {
         // Opening the list may finish recovering an interrupted write.
-        ensure!(
-            self.eraser.is_none()
-                && self.installer.is_none()
-                && self.part_worker.is_none()
-                && self.relabeler.is_none()
-                && self.decryptor.is_none()
-                && self.worker.is_none()
-                && self.backuper.is_none()
-                && !self.systems_worker.as_ref().is_some_and(systems::Worker::busy),
-            "another recovery operation is using storage"
-        );
-        Ok(())
+        let busy = [
+            ("an erase", self.eraser.is_some()),
+            ("an install", self.installer.is_some()),
+            ("work on a partition", self.part_worker.is_some()),
+            ("relabelling", self.relabeler.is_some()),
+            ("opening the data partition", self.decryptor.is_some()),
+            ("another job", self.worker.is_some()),
+            ("a backup", self.backuper.is_some()),
+            ("the systems page", self.systems_worker.as_ref().is_some_and(systems::Worker::busy)),
+        ];
+        match busy.into_iter().find(|(_, busy)| *busy) {
+            Some((what, _)) => Err(anyhow!("{what} is using the storage")),
+            None => Ok(()),
+        }
     }
 
     /// Settings changed go into their file a moment after the last change,
@@ -2212,19 +2218,26 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Ask the thaw page for its list again after a read that could not
-    /// happen yet. Unlocking the storage ends a moment after the page asking
-    /// for the list comes back, and nothing else asks again once it is open.
+    /// Ask the thaw page for its list again while it holds none: a page that
+    /// comes back from unlocking asks once, and what the read needs may still
+    /// be coming up, so nothing else asks again once it is there.
     fn retry_app_thaw(&mut self, now: u64) -> Result<()> {
-        let Some((at, _)) = self.thaw_retry else { return Ok(()) };
-        if at > Instant::now() {
-            return Ok(());
-        }
         if !matches!(self.app.screen(), Screen::AppThaw | Screen::AppThawConfirm) {
             self.thaw_retry = None;
             return Ok(());
         }
-        self.effect(Effect::ReadAppThaw, now)?;
+        let unread = match &self.app.state.app_thaw_list {
+            None => true,
+            Some(Err(why)) => why.is_empty(),
+            Some(Ok(_)) => false,
+        };
+        if !unread {
+            self.thaw_retry = None;
+            return Ok(());
+        }
+        if self.thaw_retry.is_none_or(|(at, _)| at <= Instant::now()) {
+            self.effect(Effect::ReadAppThaw, now)?;
+        }
         Ok(())
     }
 
@@ -2232,11 +2245,13 @@ impl Pages<'_> {
     /// rather than saying it failed: the storage opens a moment after the page
     /// asking for the list comes back, and one operation at a time uses it.
     fn read_app_thaw(&mut self) -> Result<Vec<String>, String> {
-        let read = if self.app.state.app_thaw_available && self.app.state.data.storage_open() {
-            self.app_thaw_idle().and_then(|()| package_state::list()).map_err(|e| format!("{e:#}"))
-        } else {
-            Err(String::new())
-        };
+        if !(self.app.state.app_thaw_available && self.app.state.data.storage_open()) {
+            // Nothing to read before it is unlocked; the page says so, and is
+            // asked again at a walking pace in case it opens meanwhile.
+            self.thaw_retry = Some((Instant::now() + THAW_ASLEEP, THAW_TRIES));
+            return Err(String::new());
+        }
+        let read = self.app_thaw_idle().and_then(|()| package_state::list()).map_err(|e| format!("{e:#}"));
         match read {
             Ok(apps) => {
                 self.thaw_retry = None;
@@ -2244,6 +2259,7 @@ impl Pages<'_> {
             }
             Err(why) => {
                 let left = self.thaw_retry.map_or(THAW_TRIES, |(_, left)| left);
+                skyward_sys::kmsg(&format!("the thaw list was not read, {left} tries left: {why:?}")).ok();
                 if left > 1 {
                     self.thaw_retry = Some((Instant::now() + THAW_RETRY, left - 1));
                     Err(String::new())
