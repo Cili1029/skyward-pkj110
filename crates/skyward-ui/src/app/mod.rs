@@ -534,12 +534,12 @@ pub enum Effect {
 pub(crate) const APPS_PER_PAGE: usize = 8;
 
 impl App {
-    pub fn set_thaw_apps(&mut self, list: Result<Vec<String>, String>) {
+    pub fn set_thaw_apps(&mut self, list: Option<Result<Vec<String>, String>>) {
         self.state.clear_thaw_metadata();
-        if let Ok(apps) = &list {
+        if let Some(Ok(apps)) = &list {
             self.state.app_thaw_page = self.state.app_thaw_page.min(apps.len().saturating_sub(1) / APPS_PER_PAGE);
         }
-        self.state.app_thaw_list = Some(list);
+        self.state.app_thaw_list = list;
         self.refresh();
     }
 
@@ -560,7 +560,7 @@ mod app_thaw_tests {
         app.state.app_thaw_available = true;
         app.state.data = Data::Open;
         assert_eq!(tap(&mut app, &fonts, &info, Action::Open(Screen::AppThaw)), vec![Effect::ReadAppThaw]);
-        app.set_thaw_apps(Ok(vec!["example.test.app".into()]));
+        app.set_thaw_apps(Some(Ok(vec!["example.test.app".into()])));
         let action = Action::PickAppThaw(0);
         let original_hit = spot(&mut app, &fonts, &info, action);
         let request = app.app_thaw_request().unwrap();
@@ -579,7 +579,7 @@ mod app_thaw_tests {
         );
         app.app_thaw_finished(Ok(()));
         assert_eq!(app.key(Key::Back, 3000), vec![Effect::ReadAppThaw]);
-        app.set_thaw_apps(Ok(vec![]));
+        app.set_thaw_apps(Some(Ok(vec![])));
         assert_eq!(app.screen(), Screen::AppThaw);
     }
 
@@ -603,7 +603,8 @@ mod app_thaw_tests {
         let mut app = App::new(Screen::AppThaw, W, H, PPD);
         app.state.app_thaw_available = true;
         let package = "com.example.nameless";
-        app.set_thaw_apps(Ok(vec![package.into()]));
+        app.state.data = Data::Open;
+        app.set_thaw_apps(Some(Ok(vec![package.into()])));
         let request = app.app_thaw_request().unwrap();
         app.set_app_thaw_metadata(&request, vec![AppThawMetadata::new(package.into(), None, None)]);
         crate::canvas::watch_texts();

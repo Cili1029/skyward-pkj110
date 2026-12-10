@@ -24,6 +24,48 @@ mod write;
 #[cfg(target_os = "android")]
 pub use write::{change, list};
 
+#[cfg(any(target_os = "android", all(unix, test)))]
+#[derive(Debug)]
+pub(super) struct StorageBusy(pub &'static str);
+
+#[cfg(any(target_os = "android", all(unix, test)))]
+impl std::fmt::Display for StorageBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is using the storage", self.0)
+    }
+}
+
+#[cfg(any(target_os = "android", all(unix, test)))]
+impl std::error::Error for StorageBusy {}
+
+#[cfg(any(target_os = "android", all(unix, test)))]
+fn lock_for_thaw(directory: &std::fs::File) -> Result<()> {
+    use std::{io, os::fd::AsRawFd};
+    loop {
+        if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        match error.kind() {
+            io::ErrorKind::Interrupted => continue,
+            io::ErrorKind::WouldBlock => return Err(StorageBusy("another package-state operation").into()),
+            _ => return Err(error).context("lock package-state directory"),
+        }
+    }
+}
+
+#[cfg(all(unix, test))]
+#[test]
+fn only_lock_contention_is_reported_as_busy() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = std::fs::File::open(dir.path()).unwrap();
+    let second = std::fs::File::open(dir.path()).unwrap();
+    lock_for_thaw(&first).unwrap();
+    assert!(lock_for_thaw(&second).unwrap_err().is::<StorageBusy>());
+    drop(first);
+    lock_for_thaw(&second).unwrap();
+}
+
 #[derive(Default)]
 struct Package<'a> {
     name: Option<&'a [u8]>,

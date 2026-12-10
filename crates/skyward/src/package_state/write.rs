@@ -221,7 +221,7 @@ fn lock_owner_dir() -> Result<(&'static Path, File)> {
     ensure!(supported_build(), "app thaw requires PKJ110_15.0.1.622(CN01)");
     let dir = Path::new(DIR);
     let directory = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
-    ensure!(unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0, "package-state work is already running");
+    lock_for_thaw(&directory)?;
     for name in [STAGED_MAIN, STAGED_RESERVE] {
         match fs::remove_file(dir.join(name)) {
             Ok(()) => {}

@@ -21,9 +21,9 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
     exit 2
 fi
 if [[ -e "$output" ]]; then
-    printf 'Build already exists: %s\n' "$output"
+    printf 'Output already exists; no new image was built: %s\n' "$output" >&2
     sha256sum -- "$output"
-    exit 0
+    exit 2
 fi
 printf '%s  %s\n' '0e7a70cc6c1c0c8ef63763a2b9efd818cb4b4258ba329503bd7d7d212ee69108' "$stock" |
     sha256sum --check

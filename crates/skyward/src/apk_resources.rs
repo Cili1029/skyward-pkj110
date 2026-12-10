@@ -147,11 +147,34 @@ pub(super) fn package_id(path: &Path) -> Option<String> {
     (!attrs.split).then_some(attrs.package)
 }
 
+/// PackageManager typically names a language split `split_config.zh.apk`.
+/// Use that hint to spend the read budget; the manifest and resource table
+/// still determine which values actually match the package and locale.
+pub(super) fn read_order<'a>(files: &'a [PathBuf], lang: &str) -> Vec<&'a Path> {
+    let mut ordered: Vec<_> = files.iter().map(PathBuf::as_path).collect();
+    if let Some((_, splits)) = ordered.split_first_mut() {
+        let language = lang.split('-').next().unwrap_or(lang);
+        splits.sort_by_cached_key(|path| {
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let locale = stem.rsplit('.').next().unwrap_or("").trim_start_matches("b+");
+            let mut parts = locale.split(['-', '_', '+']);
+            if parts.next() != Some(language) { return 3; }
+            match (lang, parts.next()) {
+                ("zh-CN", Some("CN" | "rCN" | "Hans")) | ("zh-TW", Some("TW" | "rTW" | "Hant")) => 0,
+                (_, None) => 1,
+                _ => 2,
+            }
+        });
+    }
+    ordered.truncate(32);
+    ordered
+}
+
 pub(super) fn read_apks(files: &[PathBuf], package: &str, lang: &str) -> (Option<String>, Option<Vec<u8>>) {
     let mut base = None;
     let mut tables = Vec::new();
     let mut remaining = TABLE_BUDGET;
-    for (i, path) in files.iter().take(32).enumerate() {
+    for (i, path) in read_order(files, lang).into_iter().enumerate() {
         let parsed = open_zip(path).and_then(|mut zip| {
             let attrs = manifest(&entry(&mut zip, "AndroidManifest.xml", MANIFEST_LIMIT)?, Some(package))?;
             Some((zip, attrs))
@@ -163,7 +186,7 @@ pub(super) fn read_apks(files: &[PathBuf], package: &str, lang: &str) -> (Option
                 }
                 if let Some(bytes) = entry(&mut zip, "resources.arsc", remaining.min(TABLE_LIMIT)) {
                     remaining -= bytes.len();
-                    tables.push((path.as_path(), bytes));
+                    tables.push((path, bytes));
                 }
             }
             _ if i == 0 => break,

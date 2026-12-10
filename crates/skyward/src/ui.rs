@@ -62,17 +62,9 @@ const LEAVE_AFTER_MS: u64 = 1500;
 /// none by then, the pages are worked with the keys, their light shown.
 const TOUCH_WAIT: Duration = Duration::from_secs(5);
 
-/// How long the thaw page waits before asking for its list again, and how
-/// many times: unlocking the storage takes a moment after the page that
-/// asked for it comes back, and the list can be read only once it is open.
+/// Bounded retries for the package list after internal storage opens.
 const THAW_RETRY: Duration = Duration::from_millis(250);
-/// How often a page holding no list because the storage is still locked asks.
-const THAW_ASLEEP: Duration = Duration::from_secs(1);
 const THAW_TRIES: u8 = 60;
-
-/// What the thaw page is told when the list still could not be read after
-/// waiting for the storage below it.
-const THAW_UNREAD: &str = "the thaw list could not be read: internal storage stayed closed or in use";
 
 /// How long a panel gone dark rests, ready to light again at once, before
 /// the display turns off; the phone's own system keeps its panel dozing
@@ -1578,7 +1570,7 @@ impl<'a> Pages<'a> {
             self.port_at = Instant::now();
         }
         self.app_metadata.update(&mut self.app);
-        self.retry_app_thaw(now)?;
+        self.retry_app_thaw();
         let (lit, shown) = self.show(now)?;
         self.wait(sleeper, uevents, now, lit, shown)?;
         let now = monotonic_ms();
@@ -2184,7 +2176,7 @@ impl Pages<'_> {
             ("the systems page", self.systems_worker.as_ref().is_some_and(systems::Worker::busy)),
         ];
         match busy.into_iter().find(|(_, busy)| *busy) {
-            Some((what, _)) => Err(anyhow!("{what} is using the storage")),
+            Some((what, _)) => Err(package_state::StorageBusy(what).into()),
             None => Ok(()),
         }
     }
@@ -2218,62 +2210,40 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Ask the thaw page for its list again while it holds none: a page that
-    /// comes back from unlocking asks once, and what the read needs may still
-    /// be coming up, so nothing else asks again once it is there.
-    fn retry_app_thaw(&mut self, now: u64) -> Result<()> {
-        if !matches!(self.app.screen(), Screen::AppThaw | Screen::AppThawConfirm) {
+    fn retry_app_thaw(&mut self) {
+        if self.app.screen() != Screen::AppThaw {
             self.thaw_retry = None;
-            return Ok(());
+        } else if self.app.state.app_thaw_list.is_none()
+            && self.thaw_retry.is_none_or(|(at, _)| at <= Instant::now())
+        {
+            self.read_app_thaw();
         }
-        let unread = match &self.app.state.app_thaw_list {
-            None => true,
-            Some(Err(why)) => why.is_empty(),
-            Some(Ok(_)) => false,
-        };
-        if !unread {
-            self.thaw_retry = None;
-            return Ok(());
-        }
-        if self.thaw_retry.is_none_or(|(at, _)| at <= Instant::now()) {
-            self.effect(Effect::ReadAppThaw, now)?;
-        }
-        Ok(())
     }
 
-    /// The thaw list, holding a read that cannot happen yet for a short while
-    /// rather than saying it failed: the storage opens a moment after the page
-    /// asking for the list comes back, and one operation at a time uses it.
-    fn read_app_thaw(&mut self) -> Result<Vec<String>, String> {
-        if !(self.app.state.app_thaw_available && self.app.state.data.storage_open()) {
-            // Nothing to read before it is unlocked; the page says so, and is
-            // asked again at a walking pace in case it opens meanwhile.
-            self.thaw_retry = Some((Instant::now() + THAW_ASLEEP, THAW_TRIES));
-            return Err(String::new());
-        }
-        let read = self.app_thaw_idle().and_then(|()| package_state::list()).map_err(|e| format!("{e:#}"));
-        match read {
-            Ok(apps) => {
-                self.thaw_retry = None;
-                Ok(apps)
-            }
-            Err(why) => {
-                let left = self.thaw_retry.map_or(THAW_TRIES, |(_, left)| left);
-                skyward_sys::kmsg(&format!("the thaw list was not read, {left} tries left: {why:?}")).ok();
-                if left > 1 {
+    fn read_app_thaw(&mut self) {
+        let left = self.thaw_retry.take().map_or(THAW_TRIES, |(_, left)| left);
+        let list = if !self.app.state.app_thaw_available || !self.app.state.data.storage_open() {
+            Some(Err("app thaw requires supported firmware and open internal storage".to_owned()))
+        } else {
+            match self.app_thaw_idle().and_then(|()| package_state::list()) {
+                Ok(apps) => Some(Ok(apps)),
+                Err(e) if e.is::<package_state::StorageBusy>() && left > 1 => {
                     self.thaw_retry = Some((Instant::now() + THAW_RETRY, left - 1));
-                    Err(String::new())
-                } else {
-                    self.thaw_retry = None;
-                    skyward_sys::kmsg(&format!("the thaw list stays unread after {THAW_TRIES} tries: {why:?}")).ok();
-                    Err(if why.is_empty() { THAW_UNREAD.to_owned() } else { why })
+                    None
+                }
+                Err(e) => {
+                    let why = format!("{e:#}");
+                    skyward_sys::kmsg(&format!("could not read the thaw list: {why}")).ok();
+                    Some(Err(why))
                 }
             }
-        }
+        };
+        self.app.set_thaw_apps(list);
     }
 
     /// How opening the data partition, or a user's own files in it, ended.
-    fn decrypt_told(&mut self, now: u64) -> Result<()> {        let Some(ended) = self.decryptor.as_ref().and_then(Decryptor::ended) else { return Ok(()) };
+    fn decrypt_told(&mut self, now: u64) -> Result<()> {
+        let Some(ended) = self.decryptor.as_ref().and_then(Decryptor::ended) else { return Ok(()) };
         self.decryptor = None;
         match ended {
             decrypt::Ended::Opened(Ok(opening)) => {
@@ -2489,10 +2459,7 @@ impl Pages<'_> {
             }
             Effect::Cancel => self.cancel_install(now)?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
-            Effect::ReadAppThaw => {
-                let shown = self.read_app_thaw();
-                self.app.set_thaw_apps(shown);
-            }
+            Effect::ReadAppThaw => self.read_app_thaw(),
             Effect::AppThaw(package) => {
                 let result = (|| {
                     ensure!(

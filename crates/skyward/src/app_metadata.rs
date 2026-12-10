@@ -133,7 +133,13 @@ impl Reader {
             }
             if !unresolved.is_empty() {
                 let mut catalog = factory.lock().unwrap_or_else(|err| err.into_inner());
-                catalog.recover(unresolved, || stop.load(Ordering::Relaxed), display);
+                catalog.recover(&mut unresolved, || stop.load(Ordering::Relaxed), display);
+            }
+            for package in unresolved {
+                if stop.load(Ordering::Relaxed) { return; }
+                if let Some(png) = crate::coloros_icon::read(&package) {
+                    tell.tell(AppThawMetadata::new(package, None, Some(&png)));
+                }
             }
         });
         match started {

@@ -25,6 +25,7 @@ skyward-lp = { path = "../skyward-lp" }
 
 [dev-dependencies]
 image-webp = { version = "0.2.4", default-features = false }
+libc = { workspace = true }
 png = "0.17.16"
 roxmltree = "0.21.2"
 skyward-ui = { path = "../skyward-ui" }

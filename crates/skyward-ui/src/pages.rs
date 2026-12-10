@@ -1900,11 +1900,6 @@ fn app_thaw(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let bottom = match &s.app_thaw_list {
         None => widgets::paragraph(&mut c, t, f, top, l.pick(text::READING)),
-        Some(Err(why)) if why.is_empty() => {
-            // Asked for before the storage was open, and asked for again: it
-            // is still being read, not failed.
-            widgets::paragraph(&mut c, t, f, top, l.pick(text::READING))
-        }
         Some(Err(why)) => {
             let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::FAILED));
             widgets::footnote(&mut c, t, f, y, why)

@@ -10,7 +10,6 @@ use std::path::{Component, Path, PathBuf};
 const SETTINGS_DIR: &str = "/data/system";
 const MAX_SETTINGS: u64 = 24 * 1024 * 1024;
 const MAX_DIR_ENTRIES: usize = 512;
-const MAX_APKS: usize = 64;
 const MAX_CANDIDATES: usize = 2048;
 
 pub(super) fn for_packages(packages: &[String]) -> HashMap<String, Vec<PathBuf>> {
@@ -233,10 +232,10 @@ fn app_roots() -> Vec<PathBuf> {
 
 impl FactoryCatalog {
     pub(super) fn recover(
-        &mut self, mut missing: HashSet<String>, cancelled: impl Fn() -> bool, mut found: impl FnMut(&str, &[PathBuf]),
+        &mut self, missing: &mut HashSet<String>, cancelled: impl Fn() -> bool, mut found: impl FnMut(&str, &[PathBuf]),
     ) {
         if missing.is_empty() || cancelled() { return; }
-        for (package, files) in data_fallback(Path::new("/data/app"), &missing) {
+        for (package, files) in data_fallback(Path::new("/data/app"), missing) {
             if cancelled() { return; }
             if missing.contains(&package) && crate::apk_resources::package_id(&files[0]).as_ref() == Some(&package) {
                 found(&package, &files);
@@ -244,7 +243,7 @@ impl FactoryCatalog {
             }
         }
         if missing.is_empty() { return; }
-        self.scan(&app_roots(), &mut missing, cancelled, found, crate::apk_resources::package_id);
+        self.scan(&app_roots(), missing, cancelled, found, crate::apk_resources::package_id);
     }
 
     fn scan(
@@ -295,7 +294,6 @@ fn at(root: &Path, relative: &Path) -> Option<Vec<PathBuf>> {
         .or_else(|| files.iter().position(|p| p.file_stem() == code.file_name()))
         .or_else(|| (files.len() == 1).then_some(0))?;
     let base = files.remove(base);
-    files.truncate(MAX_APKS - 1);
     files.insert(0, base);
     Some(files)
 }
@@ -375,7 +373,25 @@ mod tests {
         catalog.scan(&roots, &mut wanted.clone(), || false, &mut visit, |_| panic!("the same factory manifest should be cached"));
         assert_eq!(hits.len(), 2);
         assert!(hits[0].1[0].ends_with("OppoSearch/OppoSearch.apk"));
-        catalog.recover(HashSet::new(), || true, |_, _| panic!("cancelled"));
+        catalog.recover(&mut HashSet::new(), || true, |_, _| panic!("cancelled"));
+    }
+
+    #[test]
+    fn late_language_split_reaches_the_reader_from_the_install_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("sample");
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("base.apk"), []).unwrap();
+        for n in 0..80 {
+            fs::write(app.join(format!("feature{n}.apk")), []).unwrap();
+        }
+        let chinese = app.join("split_config.zh.apk");
+        fs::write(&chinese, []).unwrap();
+        let files = at(root.path(), Path::new("sample")).unwrap();
+        let order = crate::apk_resources::read_order(&files, "zh-CN");
+        assert!(order[0].ends_with("base.apk"));
+        assert!(order[1].ends_with("split_config.zh.apk"));
+        assert_eq!(order.len(), 32);
     }
 
     #[test]

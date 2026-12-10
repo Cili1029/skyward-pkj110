@@ -87,6 +87,19 @@ fn a_locale_split_overrides_the_base_through_sparse_and_compact_entries() {
 }
 
 #[test]
+fn locale_splits_survive_the_read_budget() {
+    let mut files = vec![PathBuf::from("base.apk")];
+    files.extend((0..80).map(|n| PathBuf::from(format!("feature{n:02}.apk"))));
+    files.extend(["split_config.en.apk", "split_config.zh.apk", "split_config.zh-rCN.apk", "split_config.b+zh+Hant.apk"].map(PathBuf::from));
+    for (lang, preferred) in [("zh-CN", "split_config.zh-rCN.apk"), ("zh-TW", "split_config.b+zh+Hant.apk"), ("en", "split_config.en.apk")] {
+        let ordered = read_order(&files, lang);
+        assert_eq!(ordered.len(), 32);
+        assert_eq!(ordered[0], Path::new("base.apk"));
+        assert_eq!(ordered[1], Path::new(preferred));
+    }
+}
+
+#[test]
 fn package_labels_fit_one_line() {
     assert_eq!(clean_label(" Hail 🧊\nother text "), Some("Hail 🧊".into()));
     assert_eq!(clean_label("com.\u{202e}HE"), Some("com.HE".into()));

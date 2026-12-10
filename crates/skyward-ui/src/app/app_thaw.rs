@@ -66,7 +66,8 @@ impl State {
 
 impl App {
     pub fn app_thaw_request(&self) -> Option<AppThawRequest> {
-        if !matches!(self.screen(), Screen::AppThaw | Screen::AppThawConfirm) || !self.state.app_thaw_available { return None; }
+        if !matches!(self.screen(), Screen::AppThaw | Screen::AppThawConfirm)
+            || !self.state.app_thaw_available || !self.state.data.storage_open() { return None; }
         let list = self.state.app_thaw_list.as_ref()?.as_ref().ok()?;
         let start = self.state.app_thaw_page.checked_mul(APPS_PER_PAGE)?;
         let page = list.get(start..)?.iter().take(APPS_PER_PAGE);
@@ -161,9 +162,10 @@ mod tests {
     fn outdated_results_do_not_replace_the_current_apps() {
         let mut app = App::new(Screen::AppThaw, W, H, PPD);
         app.state.app_thaw_available = true;
+        app.state.data = crate::app::Data::Open;
         let packages: Vec<_> = (0..10).map(|n| format!("app.test.p{n}")).collect();
         let item = || AppThawMetadata::new(packages[0].clone(), Some("计算器".into()), None);
-        app.set_thaw_apps(Ok(packages.clone()));
+        app.set_thaw_apps(Some(Ok(packages.clone())));
         let first = app.app_thaw_request().unwrap();
         assert_eq!(first.packages, packages[..8]);
         app.act(Action::AppThawPage(1), 0);
@@ -172,7 +174,7 @@ mod tests {
         app.set_app_thaw_metadata(&first, vec![item()]);
         assert!(app.state.thaw_metadata(&packages[0]).is_none());
         let revisit = app.app_thaw_request().unwrap();
-        app.set_thaw_apps(Ok(packages.clone()));
+        app.set_thaw_apps(Some(Ok(packages.clone())));
         app.set_app_thaw_metadata(&revisit, vec![item()]);
         assert!(app.state.thaw_metadata(&packages[0]).is_none());
         let refreshed = app.app_thaw_request().unwrap();
@@ -186,6 +188,8 @@ mod tests {
         assert_eq!(app.app_thaw_request().as_ref(), Some(&pending));
         app.set_app_thaw_metadata(&pending, vec![item()]);
         assert_eq!(app.state.thaw_metadata(&packages[0]).unwrap().label.as_deref(), Some("计算器"));
+        app.state.data = crate::app::Data::Closed;
+        assert!(app.app_thaw_request().is_none(), "a stale list cannot start an APK read while locked");
     }
 
     #[test]
