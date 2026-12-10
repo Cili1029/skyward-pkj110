@@ -72,7 +72,7 @@ bash ports/pkj110/build-wsl.sh "target/PKJ110-622-Skyward-local-$(date +%Y%m%d-%
 | 镜像 | SHA-256 |
 | --- | --- |
 | 正式版 `PKJ110-622-Skyward-v0.1.3.img` | `b817f34e70534a9bb806bb0be1236f39df8bb90edc79e22714590aee0a749d46` |
-| 已发布的 `PKJ110-622-Skyward-v0.1.2.img`（Git 标签 `0.1.2`） | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
+| 已发布的 `PKJ110-622-Skyward-v0.1.2.img`（Git 标签 `v0.1.2`） | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
 | 已通过实机验收的 `PKJ110-622-Skyward-v0.1.2-rc.13.img`（候选版历史校验值） | `544a419b96db8199daf4cc4009cd8313059269a30386986084d5a38c13b27094` |
 | `PKJ110-622-Skyward-v0.1.2-rc.12.img`（清理解冻页旧的锁定等待逻辑） | `0a96965a90263b0a6a349a6ea73ac6a3f9f6aeee4337a627bef35cdc1dd62771` |
 | `PKJ110-622-Skyward-v0.1.2-rc.11.img` | `dbb687cc7e4013fecd442e7efa7eb27798462e7fe57fb69d9cc01188da5982ab` |
