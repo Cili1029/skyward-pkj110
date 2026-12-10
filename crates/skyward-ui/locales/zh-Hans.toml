@@ -420,7 +420,6 @@ cant_go_back = "合并后无法回到更新前的系统。"
 [app_thaw]
 title = "应用解冻"
 reading = "正在读取停用的应用…"
-unlock_first = "请先解锁内部存储，再返回此页。"
 failed = "操作未完成。"
 none = "没有通过 pm disable 停用的应用。"
 disabled = "已停用的应用"

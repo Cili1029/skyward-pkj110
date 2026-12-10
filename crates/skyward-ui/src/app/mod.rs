@@ -558,6 +558,7 @@ mod app_thaw_tests {
         let (fonts, info) = (fonts(), info());
         let mut app = App::new(Screen::Advanced, W, H, PPD);
         app.state.app_thaw_available = true;
+        app.state.data = Data::Open;
         assert_eq!(tap(&mut app, &fonts, &info, Action::Open(Screen::AppThaw)), vec![Effect::ReadAppThaw]);
         app.set_thaw_apps(Ok(vec!["example.test.app".into()]));
         let action = Action::PickAppThaw(0);
@@ -579,6 +580,20 @@ mod app_thaw_tests {
         app.app_thaw_finished(Ok(()));
         assert_eq!(app.key(Key::Back, 3000), vec![Effect::ReadAppThaw]);
         app.set_thaw_apps(Ok(vec![]));
+        assert_eq!(app.screen(), Screen::AppThaw);
+    }
+
+    #[test]
+    fn the_thaw_page_opens_only_once_internal_storage_is_open() {
+        let (fonts, info) = (fonts(), info());
+        let mut app = App::new(Screen::Advanced, W, H, PPD);
+        app.state.app_thaw_available = true;
+        app.state.data = Data::Closed;
+        assert!(tap(&mut app, &fonts, &info, Action::Open(Screen::AppThaw)).is_empty(), "nothing is read");
+        assert_eq!(app.screen(), Screen::Advanced, "the page stays where it was");
+        assert_eq!(toast(&app), Some(Lang::Hans.pick(texts::toast::OPEN_DATA_FIRST)), "it says to open internal storage first");
+        app.state.data = Data::Open;
+        assert_eq!(tap(&mut app, &fonts, &info, Action::Open(Screen::AppThaw)), vec![Effect::ReadAppThaw], "and reads once it is");
         assert_eq!(app.screen(), Screen::AppThaw);
     }
 

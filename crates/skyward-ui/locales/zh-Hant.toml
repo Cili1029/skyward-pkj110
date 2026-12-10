@@ -420,7 +420,6 @@ cant_go_back = "合併後無法回到更新前的系統。"
 [app_thaw]
 title = "應用程式解凍"
 reading = "正在讀取停用的應用程式…"
-unlock_first = "請先解鎖內部儲存空間，再返回此頁。"
 failed = "未能完成操作。"
 none = "沒有透過 pm disable 停用的應用程式。"
 disabled = "已停用的應用程式"

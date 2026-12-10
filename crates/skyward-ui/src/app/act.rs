@@ -21,6 +21,13 @@ impl App {
                 }
             }
             Action::Open(s) => {
+                // The thaw page reads the installed system's own package state,
+                // so it is there only once internal storage is open. Its own
+                // page says nothing of decrypting, and is not opened before.
+                if s == Screen::AppThaw && !self.state.data.storage_open() {
+                    self.say(l.pick(texts::toast::OPEN_DATA_FIRST), now);
+                    return Vec::new();
+                }
                 if s == Screen::Search && self.screen() == Screen::Home && !self.split_active() {
                     // The bar moves up from where it stands unfolded: a
                     // page easing there for the keys gets there at once.

@@ -130,7 +130,7 @@ impl App {
         // changed what it holds.
         match self.screen() {
             Screen::Restore => fx.push(self.find_backups()),
-            Screen::AppThaw if left == Screen::AppThawConfirm || left == Screen::Decrypt => fx.push(Effect::ReadAppThaw),
+            Screen::AppThaw if left == Screen::AppThawConfirm => fx.push(Effect::ReadAppThaw),
             Screen::Filesystem | Screen::Filesystems if left == Screen::PartWork => fx.push(Effect::ReadFilesystems),
             _ => {}
         }

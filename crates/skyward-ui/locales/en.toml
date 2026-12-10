@@ -490,7 +490,6 @@ cant_go_back = "Once merged, the system from before the update can't come back."
 [app_thaw]
 title = "App thaw"
 reading = "Reading disabled apps…"
-unlock_first = "Unlock internal storage, then return here."
 failed = "Could not complete the operation."
 none = "No apps disabled with pm disable."
 disabled = "Disabled apps"

@@ -1900,20 +1900,14 @@ fn app_thaw(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let bottom = match &s.app_thaw_list {
         None => widgets::paragraph(&mut c, t, f, top, l.pick(text::READING)),
+        Some(Err(why)) if why.is_empty() => {
+            // Asked for before the storage was open, and asked for again: it
+            // is still being read, not failed.
+            widgets::paragraph(&mut c, t, f, top, l.pick(text::READING))
+        }
         Some(Err(why)) => {
-            if !s.data.storage_open() {
-                let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::UNLOCK_FIRST));
-                let rows = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::DECRYPT))]);
-                out.extend(hits(&rows.rows, &[Action::Open(Screen::Decrypt)]));
-                rows.bottom
-            } else if why.is_empty() {
-                // Asked for before the storage was open, and asked for again:
-                // it is still being read, not failed.
-                widgets::paragraph(&mut c, t, f, top, l.pick(text::READING))
-            } else {
-                let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::FAILED));
-                widgets::footnote(&mut c, t, f, y, why)
-            }
+            let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::FAILED));
+            widgets::footnote(&mut c, t, f, y, why)
         }
         Some(Ok(apps)) if apps.is_empty() => widgets::paragraph(&mut c, t, f, top, l.pick(text::NONE)),
         Some(Ok(apps)) => {
