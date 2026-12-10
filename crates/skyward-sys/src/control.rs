@@ -61,6 +61,19 @@ impl Control {
         self.listener.as_raw_fd()
     }
 
+    /// A mode change already owns the port. Drop queued connections without
+    /// waiting for clients that haven't written their request byte yet.
+    pub fn discard_pending(&self) -> io::Result<()> {
+        loop {
+            match self.listener.accept() {
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
     /// The requests waiting, in the order the programs connected.
     pub fn requests(&self) -> Result<Vec<Request>> {
         let mut out = Vec::new();
@@ -109,6 +122,18 @@ mod tests {
         assert_eq!(control.requests().unwrap(), vec![Request::Fastboot, Request::Recovery]);
         assert!(control.requests().unwrap().is_empty(), "each is taken once");
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_mode_change_discards_even_a_client_that_has_not_written_yet() {
+        let path = socket("switching");
+        let control = Control::over(UnixListener::bind(&path).unwrap()).unwrap();
+        let _silent = UnixStream::connect(&path).unwrap();
+        UnixStream::connect(&path).unwrap().write_all(b"r").unwrap();
+        control.discard_pending().unwrap();
+        UnixStream::connect(&path).unwrap().write_all(b"f").unwrap();
+        assert_eq!(control.requests().unwrap(), [Request::Fastboot]);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

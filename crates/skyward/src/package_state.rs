@@ -37,21 +37,32 @@ impl Package<'_> {
     }
 }
 
-enum Value<'a> {
+pub(super) enum Value<'a> {
     Text(&'a [u8]),
     Int(i32, usize),
     Bool(bool),
     Other,
 }
 
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     data: &'a [u8],
     offset: usize,
     strings: Vec<&'a [u8]>,
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, size: usize) -> Result<&'a [u8]> {
+    pub(super) fn start(data: &'a [u8]) -> Result<Self> {
+        ensure!(data.starts_with(b"ABX\0"), "expected Android binary XML (ABX version 0)");
+        let mut reader = Reader { data, offset: 4, strings: Vec::new() };
+        ensure!(reader.take(1)? == [0x10], "missing ABX start of document");
+        Ok(reader)
+    }
+
+    pub(super) fn finished(&self) -> bool {
+        self.offset == self.data.len()
+    }
+
+    pub(super) fn take(&mut self, size: usize) -> Result<&'a [u8]> {
         let end = self.offset + size;
         let bytes = self.data.get(self.offset..end).context("truncated ABX token")?;
         self.offset = end;
@@ -67,18 +78,20 @@ impl<'a> Reader<'a> {
         self.take(usize::from(size))
     }
 
-    fn interned(&mut self) -> Result<&'a [u8]> {
+    pub(super) fn interned(&mut self) -> Result<&'a [u8]> {
         let index = self.short()?;
         if index == u16::MAX {
             let text = self.text()?;
-            self.strings.push(text);
+            if self.strings.len() < usize::from(u16::MAX) {
+                self.strings.push(text);
+            }
             Ok(text)
         } else {
             self.strings.get(usize::from(index)).copied().context("invalid ABX string reference")
         }
     }
 
-    fn value(&mut self, kind: u8) -> Result<Value<'a>> {
+    pub(super) fn value(&mut self, kind: u8) -> Result<Value<'a>> {
         let value = match kind {
             1 => Value::Other,
             2 => Value::Text(self.text()?),
@@ -108,9 +121,7 @@ impl<'a> Reader<'a> {
 }
 
 fn read_packages(data: &[u8]) -> Result<BTreeMap<&str, Package<'_>>> {
-    ensure!(data.starts_with(b"ABX\0"), "expected Android binary XML (ABX version 0)");
-    let mut reader = Reader { data, offset: 4, strings: Vec::new() };
-    ensure!(reader.take(1)? == [0x10], "missing ABX start of document");
+    let mut reader = Reader::start(data)?;
     let mut tags = Vec::new();
     let mut attributes = BTreeSet::new();
     let mut root_seen = false;
@@ -144,7 +155,7 @@ fn read_packages(data: &[u8]) -> Result<BTreeMap<&str, Package<'_>>> {
                 accepting_attributes = false;
             }
             0x11 => {
-                ensure!(root_seen && tags.is_empty() && reader.offset == data.len(), "incomplete ABX document or trailing data");
+                ensure!(root_seen && tags.is_empty() && reader.finished(), "incomplete ABX document or trailing data");
                 return Ok(packages);
             }
             token if token & 0xf == 0xf => {

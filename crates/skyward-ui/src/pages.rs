@@ -1916,8 +1916,7 @@ fn app_thaw(cx: &Ctx) -> Frame {
             let y = widgets::section(&mut c, t, f, top, l.pick(text::DISABLED));
             let start = s.app_thaw_page * crate::app::APPS_PER_PAGE;
             let end = (start + crate::app::APPS_PER_PAGE).min(apps.len());
-            let rows: Vec<_> = apps[start..end].iter().map(|name| Row::new(name)).collect();
-            let list = widgets::list(&mut c, t, f, y, &rows);
+            let list = widgets::app_list(&mut c, t, f, y, &apps[start..end], s);
             out.extend(hits(&list.rows, &(start..end).map(Action::PickAppThaw).collect::<Vec<_>>()));
             let mut links = Vec::new();
             let mut actions = Vec::new();
@@ -1949,8 +1948,9 @@ fn app_thaw_confirm(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let mut bottom = top;
     if let Some(name) = &s.app_thaw_selected {
-        let facts = [(l.pick(text::PACKAGE), name.clone())];
-        bottom = widgets::info_card(&mut c, t, f, top, &facts);
+        let metadata = s.thaw_metadata(name);
+        let label = metadata.and_then(|app| app.label.as_deref());
+        bottom = widgets::app_info_card(&mut c, t, f, top, label, name, metadata);
         match &s.app_thaw_result {
             Some(Ok(())) => {
                 bottom = widgets::paragraph(&mut c, t, f, bottom, l.pick(text::DONE));
@@ -2960,16 +2960,6 @@ pub fn fastboot(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let mut c = page(cx);
     let top = t.m.content_top;
-    let step = match &s.fastboot_return {
-        Some(FastbootReturn::SwitchingUsb) => Some(texts::installing::SWITCHING_USB),
-        Some(FastbootReturn::Preparing) => Some(texts::fastboot::PREPARING_PARTITIONS),
-        _ => None,
-    };
-    if let Some(step) = step {
-        let rows = [Row::new(l.pick(texts::fastboot::RETURNING)).subtitle(l.pick(step)).trail(Trail::None)];
-        let bottom = widgets::list(&mut c, t, f, top, &rows).bottom;
-        return Frame { back: false, ..Frame::new(t, fit(c, t, bottom), Vec::new(), "Fastboot", top) };
-    }
     let y = if let Some(FastbootReturn::Failed(why)) = &s.fastboot_return {
         let rows = [Row::new(l.pick(texts::fastboot::RETURN_FAILED)).trail(Trail::None)];
         let bottom = widgets::list(&mut c, t, f, top, &rows).bottom;
@@ -2999,7 +2989,11 @@ pub fn fastboot(cx: &Ctx) -> Frame {
     let rows: Vec<Row> = FASTBOOT_CHOICES.iter().map(|&(title, _)| Row::new(l.pick(title)).trail(Trail::None)).collect();
     let choices = widgets::list(&mut c, t, f, y, &rows);
     let actions: Vec<Action> = FASTBOOT_CHOICES.iter().map(|&(_, action)| action).collect();
-    let out = hits(&choices.rows, &actions);
+    let out = if s.fastboot_return.as_ref().is_some_and(|stage| stage.step().is_some()) {
+        Vec::new()
+    } else {
+        hits(&choices.rows, &actions)
+    };
     widgets::footnote(&mut c, t, f, choices.bottom, l.pick(texts::fastboot::KEYS));
     Frame { back: false, ..Frame::new(t, c, out, "Fastboot", top) }
 }

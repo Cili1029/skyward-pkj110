@@ -185,9 +185,7 @@ pub(crate) fn wrap(c: &Canvas, face: &Face, text: &str, px: f32, max_w: f32) -> 
     lines
 }
 
-/// Status-bar contents: the clock and, when a fuel gauge is present, the
-/// battery level and, while the cable is in, charging or full, the bolt
-/// past it.
+/// A missing fuel gauge shows a question mark until it reports a percentage.
 pub struct Bar<'a> {
     pub clock: &'a str,
     pub battery: Option<(u8, Option<Bolt>)>,
@@ -219,17 +217,16 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     // Digits carry no descender, so centre on half their height (≈0.72 em).
     c.text(&f.status, bar.clock, m.status_x, cy + m.status_px * 0.36, m.status_px, ink, None);
     let mut right = m.w as f32 - m.status_right;
-    if let Some((level, charging)) = bar.battery {
-        if let Some(kind) = charging {
-            let x = m.w as f32 - m.status_bolt_right - m.dp(BOLT_W_DP);
-            let (art, ox, oy) = bolt(t, kind, x, cy);
-            c.lay(&art, ox, oy, 1.0);
-            right = x - m.dp(2.42);
-        }
-        let (art, ox, oy) = battery(t, f, level, charging.is_some(), right, cy);
+    let charging = bar.battery.and_then(|(_, kind)| kind);
+    if let Some(kind) = charging {
+        let x = m.w as f32 - m.status_bolt_right - m.dp(BOLT_W_DP);
+        let (art, ox, oy) = bolt(t, kind, x, cy);
         c.lay(&art, ox, oy, 1.0);
-        right -= m.dp(BATTERY_W_DP + BATTERY_CAP_DP);
+        right = x - m.dp(2.42);
     }
+    let (art, ox, oy) = battery(t, f, bar.battery.map(|(level, _)| level), charging.is_some(), right, cy);
+    c.lay(&art, ox, oy, 1.0);
+    right -= m.dp(BATTERY_W_DP + BATTERY_CAP_DP);
     let gap = m.dp(MARK_GAP_DP);
     let mut left = right;
     if let Some(open) = bar.data {
@@ -514,7 +511,7 @@ fn bolt(t: &Theme, kind: Bolt, x: f32, cy: f32) -> (Canvas, i32, i32) {
 /// The battery ending at `right`, centred on `cy`, as its own canvas and
 /// where it goes: body and cap, the level's share filled from the left, the
 /// digits in white over a charging or low fill and cut out of any other.
-fn battery(t: &Theme, f: &Fonts, level: u8, plugged: bool, right: f32, cy: f32) -> (Canvas, i32, i32) {
+fn battery(t: &Theme, f: &Fonts, level: Option<u8>, plugged: bool, right: f32, cy: f32) -> (Canvas, i32, i32) {
     let m = &t.m;
     let ink = t.pal.battery;
     let (bw, bh, cap_w, cap_h) = (m.dp(BATTERY_W_DP), m.dp(12.1), m.dp(BATTERY_CAP_DP), m.dp(4.25));
@@ -528,11 +525,12 @@ fn battery(t: &Theme, f: &Fonts, level: u8, plugged: bool, right: f32, cy: f32) 
     shape.fill_round_rect(x, top, bw, bh, m.dp(3.7), white);
     shape.fill_round_rect(x + bw - cap_w, mid - cap_h / 2.0, cap_w * 2.0, cap_h, cap_w, white);
     let mut digits = Canvas::new(w, h);
-    digits.text_center(&f.strong, &level.to_string(), x + bw / 2.0, mid, m.dp(9.7), white);
+    let text = level.map_or_else(|| "?".to_owned(), |n| n.to_string());
+    digits.text_center(&f.strong, &text, x + bw / 2.0, mid, m.dp(9.7), white);
     // The level fills its share of the whole width, the cap's included, so
     // a full battery fills the cap too.
-    let edge = x + (bw + cap_w) * level as f32 / 100.0;
-    let low = !plugged && level < LOW_BATTERY;
+    let edge = level.map(|n| x + (bw + cap_w) * f32::from(n) / 100.0);
+    let low = !plugged && level.is_some_and(|n| n < LOW_BATTERY);
     let fill = if plugged {
         ink.charging
     } else if low {
@@ -546,8 +544,7 @@ fn battery(t: &Theme, f: &Fonts, level: u8, plugged: bool, right: f32, cy: f32) 
         if a == 0.0 {
             continue;
         }
-        let k = (edge - (i as u32 % w) as f32).clamp(0.0, 1.0);
-        let base = mix(ink.empty, fill, k);
+        let base = edge.map_or(ink.level, |end| mix(ink.empty, fill, (end - (i as u32 % w) as f32).clamp(0.0, 1.0)));
         *px = [base.r, base.g, base.b, base.a];
         let d = digits.data[i * 4 + 3] as f32 / 255.0;
         if plugged || low {
@@ -814,6 +811,29 @@ fn chip(t: &Theme, (cx, cy, r): (f32, f32, f32)) -> (Canvas, i32, i32) {
     let rim_w = m.dp(0.8);
     c.stroke_circle(cx, cy, r - rim_w / 2.0, rim_w, rim);
     (c, x0, y0)
+}
+
+/// A floating progress indicator below the status bar on the Fastboot menu.
+pub(crate) fn return_spinner(c: &mut Canvas, t: &Theme, f: &Fonts, step: &str, frame: u64) {
+    let m = &t.m;
+    let (pad, icon, gap) = (m.dp(15.0), m.dp(18.0), m.dp(9.0));
+    let room = (m.w as f32 - 2.0 * (m.margin + pad) - icon - gap).max(1.0);
+    let text_w = c.text_width(&f.heading, step, m.sub_px).min(room);
+    let w = pad * 2.0 + icon + gap + text_w;
+    let h = m.dp(38.0);
+    let x = (m.w as f32 - w) / 2.0;
+    let y = m.status_cy + m.dp(16.0);
+    let cy = y + h / 2.0;
+    let cx = x + pad + icon / 2.0;
+    c.fill_round_rect(x, y, w, h, h / 2.0, Rgba::rgb(38, 40, 45));
+    let white = Rgba::rgb(255, 255, 255);
+    let turn = std::f32::consts::TAU;
+    for dot in 0..10 {
+        let angle = turn * ((frame % 24) as f32 / 24.0 + dot as f32 / 10.0);
+        let (dy, dx) = angle.sin_cos();
+        c.fill_circle(cx + dx * icon * 0.39, cy + dy * icon * 0.39, m.dp(1.35), white.with_alpha(50 + dot * 22));
+    }
+    c.text_vc(&f.heading, step, x + pad + icon + gap, cy, m.sub_px, white, Some(room));
 }
 
 /// A short message in a dark capsule above the bottom edge, on as many
@@ -1477,6 +1497,68 @@ fn draw_active_pill(c: &mut Canvas, t: &Theme, card_x: f32, row_y: f32, card_w: 
 /// A flat settings card holding `rows`.
 pub fn list(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row]) -> Block {
     list_toned(c, t, f, top, rows, &Tone::page(t))
+}
+
+/// Every package keeps the same hit rectangle as its label and launcher icon arrive.
+pub(crate) fn app_list(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, packages: &[String], state: &crate::app::State) -> Block {
+    let m = &t.m;
+    let width = m.w as f32 - 2.0 * m.margin;
+    let height = m.account_row_h;
+    let x = m.margin + m.inner;
+    let text_x = x + m.icon + m.icon_gap;
+    let right = m.margin + width - m.chevron_inset;
+    let text_width = Some((right - m.chevron_w - m.value_gap - text_x).max(0.0));
+    c.fill_round_rect(m.margin, top, width, height * packages.len() as f32, m.card_radius, t.pal.card);
+    let mut y = top;
+    let mut rows = Vec::with_capacity(packages.len());
+    for package in packages {
+        let cy = y + height / 2.0;
+        let metadata = state.thaw_metadata(package);
+        app_icon(c, t, x, cy, metadata);
+        match metadata.and_then(|entry| entry.label.as_deref()) {
+            Some(label) => {
+                c.text_vc(&f.heading, label, text_x, cy - (m.sub_px + m.sub_gap) / 2.0, m.row_title_px, t.pal.text, text_width);
+                c.text_vc(&f.body, package, text_x, cy + (m.row_title_px + m.sub_gap) / 2.0, m.sub_px, t.pal.subtitle, text_width);
+            }
+            None => {
+                c.text_vc(&f.heading, package, text_x, cy, m.row_title_px, t.pal.text, text_width);
+            }
+        }
+        chevron(c, t, right, cy, t.pal.chevron);
+        rows.push(Rect::new(m.margin, y, width, height));
+        y += height;
+    }
+    Block { bottom: y, rows }
+}
+
+fn app_icon(c: &mut Canvas, t: &Theme, x: f32, cy: f32, metadata: Option<&crate::app::AppThawMetadata>) {
+    let side = t.m.icon;
+    if !metadata.is_some_and(|entry| entry.draw_icon(c, x, cy - side / 2.0, side)) {
+        icons::tile(c, t, x, cy - side / 2.0, t.pal.mono_icon, Icon::Layers);
+    }
+}
+
+/// The app picked for thawing: its icon, the name it gives itself and the
+/// package ID under it. A package whose APK cannot be read, or that names
+/// itself nothing, is called by its ID alone, never under a heading of its own.
+pub(crate) fn app_info_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: Option<&str>, package: &str, metadata: Option<&crate::app::AppThawMetadata>) -> f32 {
+    let m = &t.m;
+    let x = m.margin + m.inner;
+    let text_x = x + m.icon + m.icon_gap;
+    let text_w = m.w as f32 - x - text_x;
+    let lines = label.map(|_| wrap(c, &f.body, package, m.sub_px, text_w)).unwrap_or_default();
+    let pitch = m.dp(19.0);
+    let height = m.account_row_h + pitch * lines.len().saturating_sub(1) as f32;
+    let cy = top + m.account_row_h / 2.0;
+    c.fill_round_rect(m.margin, top, m.w as f32 - 2.0 * m.margin, height, m.card_radius, t.pal.card);
+    app_icon(c, t, x, top + height / 2.0, metadata);
+    let title_y = if lines.is_empty() { cy } else { cy - (m.sub_px + m.sub_gap) / 2.0 };
+    c.text_vc(&f.heading, label.unwrap_or(package), text_x, title_y, m.row_title_px, t.pal.text, Some(text_w));
+    for (i, line) in lines.iter().enumerate() {
+        let y = cy + (m.row_title_px + m.sub_gap) / 2.0 + i as f32 * pitch;
+        c.text_vc(&f.body, line, text_x, y, m.sub_px, t.pal.subtitle, Some(text_w));
+    }
+    top + height
 }
 
 /// [`list`] with `active` row highlighted for split-pane navigation sidebars.
@@ -2712,17 +2794,17 @@ mod tests {
         // 69 px wide from 930.85; the row 15 px above the middle is clear
         // of the digits.
         let rgba = |c: Rgba| [c.r, c.g, c.b, c.a];
-        let half = battery(&t, &f, 50, false, right, cy);
+        let half = battery(&t, &f, Some(50), false, right, cy);
         assert_eq!(pixel(&half, 948.0, cy - 15.0), rgba(ink.level), "a quarter in is filled");
         assert_eq!(pixel(&half, 983.0, cy - 15.0), rgba(ink.empty), "three quarters in is empty");
-        let charging = battery(&t, &f, 50, true, right, cy);
+        let charging = battery(&t, &f, Some(50), true, right, cy);
         assert_eq!(pixel(&charging, 948.0, cy - 15.0), rgba(ink.charging), "the cable in fills green");
-        let low = battery(&t, &f, 15, false, right, cy);
+        let low = battery(&t, &f, Some(15), false, right, cy);
         assert_eq!(pixel(&low, 935.0, cy), rgba(ink.low), "low and unplugged fills red");
         assert_eq!(pixel(&low, 948.0, cy - 15.0), rgba(ink.empty), "past 15% it is empty");
-        let low_charging = battery(&t, &f, 15, true, right, cy);
+        let low_charging = battery(&t, &f, Some(15), true, right, cy);
         assert_eq!(pixel(&low_charging, 935.0, cy), rgba(ink.charging), "low but charging stays green");
-        let full = battery(&t, &f, 100, false, right, cy);
+        let full = battery(&t, &f, Some(100), false, right, cy);
         assert_eq!(pixel(&full, right - 1.5, cy), rgba(ink.level), "a full battery fills its cap");
     }
 
@@ -2741,9 +2823,9 @@ mod tests {
             }
             n
         };
-        assert!(holes(&battery(&t, &f, 100, false, right, cy)) > 60, "the digits show the page through");
-        assert_eq!(holes(&battery(&t, &f, 100, true, right, cy)), 0, "white digits over green");
-        assert_eq!(holes(&battery(&t, &f, 15, false, right, cy)), 0, "white digits over red");
+        assert!(holes(&battery(&t, &f, Some(100), false, right, cy)) > 60, "the digits show the page through");
+        assert_eq!(holes(&battery(&t, &f, Some(100), true, right, cy)), 0, "white digits over green");
+        assert_eq!(holes(&battery(&t, &f, Some(15), false, right, cy)), 0, "white digits over red");
     }
 
     #[test]

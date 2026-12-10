@@ -406,50 +406,71 @@ pub fn battery_now() -> Result<Option<Battery>> {
     battery(Path::new(POWER_SUPPLY))
 }
 
-/// The first power supply whose type is `Battery`; `None` while no fuel-gauge
-/// driver is loaded.
+/// Read the phone's battery, preferring the system `battery` supply to an
+/// individual fuel gauge. A peripheral's battery never powers the phone.
 fn battery(root: &Path) -> Result<Option<Battery>> {
     let entries = match fs::read_dir(root) {
         Ok(e) => e,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).with_context(|| format!("read {}", root.display())),
     };
-    let mut dirs: Vec<_> = entries.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>()?;
-    dirs.sort();
-    let mut first = None;
+    let mut batteries = Vec::new();
     let mut plugged = false;
-    for dir in dirs {
-        match read_opt(dir.join("type"))?.as_deref() {
+    for entry in entries {
+        let dir = entry?.path();
+        match read(dir.join("type")).ok().as_deref() {
             Some("Battery") => {
-                first.get_or_insert(dir);
+                if read(dir.join("scope")).ok().as_deref() != Some("Device") && read(dir.join("present")).ok().as_deref() != Some("0") {
+                    batteries.push(dir);
+                }
             }
-            Some(_) => plugged |= online(&dir)?,
+            Some(_) => plugged |= online(&dir).unwrap_or(false),
             None => {}
         }
     }
-    let Some(dir) = first else { return Ok(None) };
-    let charge = match read(dir.join("status"))?.as_str() {
-        "Charging" => Charge::Charging,
-        "Discharging" => Charge::Discharging,
-        "Not charging" => Charge::NotCharging,
-        "Full" => Charge::Full,
-        "Unknown" => Charge::Unknown,
-        other => bail!("{}: status {other:?}", dir.display()),
+    batteries.sort_by_key(|dir| (dir != &root.join("battery"), dir.clone()));
+    let mut first_error = None;
+    for dir in batteries {
+        let level = read(dir.join("capacity")).and_then(|s| {
+            let level: u8 = parse(&s, "capacity")?;
+            anyhow::ensure!(level <= 100, "capacity {level} is over 100%");
+            Ok(level)
+        });
+        match level {
+            Ok(level) => return Ok(Some(battery_details(&dir, root, level, plugged))),
+            Err(e) => {
+                first_error.get_or_insert_with(|| e.context(format!("battery {}", dir.display())));
+            }
+        }
+    }
+    first_error.map_or(Ok(None), Err)
+}
+
+/// Charger and health telemetry may fail independently while a valid state
+/// of charge is already available.
+fn battery_details(dir: &Path, root: &Path, level: u8, plugged: bool) -> Battery {
+    let charge = match read(dir.join("status")).ok().as_deref() {
+        Some("Charging") => Charge::Charging,
+        Some("Discharging") => Charge::Discharging,
+        Some("Not charging") => Charge::NotCharging,
+        Some("Full") => Charge::Full,
+        _ => Charge::Unknown,
     };
-    Ok(Some(Battery {
-        level: parse(&read(dir.join("capacity"))?, "capacity")?,
+    let value = |name: &str| read(dir.join(name)).ok();
+    Battery {
+        level,
         charge,
-        temp: parse_opt(dir.join("temp"), "temp")?,
-        health: read_opt(dir.join("health"))?,
-        cycles: parse_opt(dir.join("cycle_count"), "cycle_count")?,
-        design: parse_opt(dir.join("charge_full_design"), "charge_full_design")?,
-        full: parse_opt(dir.join("charge_full"), "charge_full")?,
-        voltage: parse_opt(dir.join("voltage_now"), "voltage_now")?,
+        temp: value("temp").and_then(|v| v.parse().ok()),
+        health: value("health"),
+        cycles: value("cycle_count").and_then(|v| v.parse().ok()),
+        design: value("charge_full_design").and_then(|v| v.parse().ok()),
+        full: value("charge_full").and_then(|v| v.parse().ok()),
+        voltage: value("voltage_now").and_then(|v| v.parse().ok()),
         // How quickly the charger charges: 0 normally, then fast, flash,
         // turbo and super, which the stock SystemUI all counts quick.
-        quick: parse_opt::<u8>(root.with_file_name("qcom-battery").join("quick_charge_type"), "quick_charge_type")?.is_some_and(|k| (1..=4).contains(&k)),
+        quick: read(root.with_file_name("qcom-battery").join("quick_charge_type")).ok().and_then(|s| s.parse::<u8>().ok()).is_some_and(|k| (1..=4).contains(&k)),
         plugged,
-    }))
+    }
 }
 
 /// Whether the power supply in `dir` says a charger or a computer is
@@ -541,6 +562,37 @@ mod tests {
         assert!(!battery(&supplies).unwrap().expect("a battery").quick);
         fs::write(qcom.join("quick_charge_type"), "3\n").unwrap();
         assert!(battery(&supplies).unwrap().expect("a battery").quick, "turbo charging is quick");
+    }
+
+    #[test]
+    fn system_capacity_survives_missing_telemetry_and_other_power_supplies() {
+        let class = tempfile::tempdir().unwrap();
+        let supplies = class.path().join("power_supply");
+        let battery_supply = |name: &str, capacity: &str| {
+            let dir = supplies.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("type"), "Battery\n").unwrap();
+            fs::write(dir.join("capacity"), capacity).unwrap();
+            dir
+        };
+        let accessory = battery_supply("accessory", "99");
+        fs::write(accessory.join("scope"), "Device").unwrap();
+        let gauge = battery_supply("alternate-gauge", "32");
+        let phone = battery_supply("battery", "28");
+        fs::write(phone.join("cycle_count"), "-1").unwrap();
+        fs::create_dir(phone.join("temp")).unwrap();
+        let usb = supplies.join("usb");
+        fs::create_dir_all(usb.join("online")).unwrap();
+        fs::write(usb.join("type"), "USB").unwrap();
+
+        let b = battery(&supplies).unwrap().unwrap();
+        assert_eq!((b.level, b.charge, b.temp, b.cycles), (28, Charge::Unknown, None, None));
+        fs::write(phone.join("capacity"), "255").unwrap();
+        assert_eq!(battery(&supplies).unwrap().unwrap().level, 32);
+        fs::write(gauge.join("present"), "0").unwrap();
+        assert!(battery(&supplies).is_err(), "no usable phone capacity");
+        fs::write(phone.join("capacity"), "0").unwrap();
+        assert_eq!(battery(&supplies).unwrap().unwrap().level, 0, "a reported empty battery");
     }
 
     #[test]

@@ -8,6 +8,7 @@ impl App {
         let l = self.state.lang;
         match action {
             Action::AppThawPage(page) => {
+                self.state.clear_thaw_metadata();
                 self.state.app_thaw_page = page;
                 self.top_mut().1 = 0.0;
                 self.refresh();

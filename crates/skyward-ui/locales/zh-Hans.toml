@@ -1245,7 +1245,6 @@ ask_remove = "删除第二系统及其全部数据？删除后无法恢复。"
 ask_remove_running = "将先切换回主系统，再删除第二系统及其全部数据，删除后无法恢复。"
 
 [fastboot]
-returning = "正在返回 Recovery"
 preparing_partitions = "正在准备分区"
 return_failed = "无法返回 Recovery"
 status = "状态"

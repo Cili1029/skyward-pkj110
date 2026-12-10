@@ -196,6 +196,7 @@ impl App {
                 self.state.app_thaw_result = None;
             }
             Screen::AppThaw => {
+                self.state.clear_thaw_metadata();
                 self.state.app_thaw_list = None;
                 self.state.app_thaw_page = 0;
             }

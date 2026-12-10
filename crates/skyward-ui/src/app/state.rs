@@ -160,6 +160,9 @@ pub struct State {
     pub app_thaw_selected: Option<String>,
     pub app_thaw_result: Option<Result<(), String>>,
     pub app_thaw_page: usize,
+    pub(crate) app_thaw_generation: u64,
+    pub(crate) app_thaw_metadata: Vec<AppThawMetadata>,
+    pub(crate) app_thaw_metadata_lang: Option<Lang>,
     /// The filesystem page's partitions, as the runtime last read them, or
     /// why it could not; none until it has.
     pub filesystems: Option<Result<Vec<FsRow>, String>>,
@@ -250,6 +253,9 @@ impl Default for State {
             app_thaw_selected: None,
             app_thaw_result: None,
             app_thaw_page: 0,
+            app_thaw_generation: 0,
+            app_thaw_metadata: Vec::new(),
+            app_thaw_metadata_lang: None,
             filesystems: None,
             fs_chosen: 0,
             fs_action: FsAction::Repair,

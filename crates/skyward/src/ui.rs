@@ -300,8 +300,6 @@ fn untaken(told: &mut skyward_sys::ToldOnce, what: &str, why: Option<&anyhow::Er
     Ok(())
 }
 
-/// Read all the phone's details anew into `info`, which keeps what it has
-/// where they cannot be read.
 fn offers_app_thaw(cfg: &DeviceConfig) -> bool {
     cfg.device.codename == "OP5DD3L1" && package_state::supported_build()
 }
@@ -313,6 +311,18 @@ fn read_details(cfg: &DeviceConfig, info: &mut skyward_info::DeviceInfo, told: &
         *info = read;
     }
     Ok(())
+}
+
+struct PreparedRecovery {
+    programs: Vec<Service>,
+    details: Result<skyward_info::DeviceInfo>,
+    app_thaw_available: bool,
+}
+
+fn prepare_recovery(cfg: &DeviceConfig) -> Result<PreparedRecovery> {
+    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+    let programs = crate::prepare(cfg, slot)?;
+    Ok(PreparedRecovery { programs, details: skyward_info::collect(cfg), app_thaw_available: offers_app_thaw(cfg) })
 }
 
 /// How far a computer has the USB port, as the port's controller tells.
@@ -1104,6 +1114,7 @@ struct Pages<'a> {
     /// Where each frame shown is written as well.
     dump: Option<&'a Path>,
     app: App,
+    app_metadata: crate::app_metadata::Reader,
     info: skyward_info::DeviceInfo,
     unread: Untaken,
     fonts: Fonts,
@@ -1391,6 +1402,7 @@ impl<'a> Pages<'a> {
             rescue_erasing: false,
             decryptor: None,
             closed: Vec::new(),
+            app_metadata: crate::app_metadata::Reader::default(),
             part_worker: None,
             worker: None,
             relabeler: None,
@@ -1548,6 +1560,7 @@ impl<'a> Pages<'a> {
             self.app.set_fastboot(running, link);
             self.port_at = Instant::now();
         }
+        self.app_metadata.update(&mut self.app);
         let (lit, shown) = self.show(now)?;
         self.wait(sleeper, uevents, now, lit, shown)?;
         let now = monotonic_ms();
@@ -1724,6 +1737,9 @@ impl<'a> Pages<'a> {
         let timeout = if ahead { 0 } else { until_due.into_iter().chain(rest_left).min().map_or(1000, |t| t.clamp(floor, 1000)) };
         sleeper.allow(self.may_sleep()?);
         let mut fds = vec![self.inputs.fd(), uevents.fd(), sleeper.fd()];
+        if let Some(fd) = self.app_metadata.fd() {
+            fds.push(fd);
+        }
         if let Some(i) = &self.installer {
             fds.push(i.fd());
         }
@@ -2555,7 +2571,7 @@ impl Pages<'_> {
             Effect::EnterRecovery if self.fastboot => self.app.begin_fastboot_return(now),
             Effect::EnterRecovery => {
                 skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
-                self.enter_recovery()?;
+                self.finish_recovery(prepare_recovery(self.cfg)?)?;
             }
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
@@ -2810,28 +2826,48 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Present each stage before doing its work. The return runs on this
-    /// thread, so another request cannot take the port or mounts midway.
+    /// Keep presenting the Fastboot page while one worker owns USB and the
+    /// mounts. Ordinary page actions resume only after the worker is done.
     fn return_from_fastboot(&mut self, now: u64) -> Result<()> {
         self.show(now)?;
         self.surface.settle()?;
-        let result = (|| -> Result<()> {
-            skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT).context("switch USB back to Recovery")?;
-            self.app.set_fastboot_return(FastbootReturn::Preparing);
-            self.show(monotonic_ms())?;
-            self.surface.settle()?;
-            self.enter_recovery().context("prepare the Recovery partitions and services")
-        })();
-        // Discard input that arrived while these pages had no controls.
-        let _ = self.inputs.read()?;
-        if let Err(e) = result {
-            // A second socket request queued during a failed attempt would
-            // start the same work again before the error could be shown.
-            if let Some(c) = &self.control
-                && let Err(e) = c.requests()
-            {
-                eprintln!("drain requests after fastbootd return: {e:#}");
+        enum ReturnEvent {
+            Preparing,
+            Done(Result<PreparedRecovery>),
+        }
+        let cfg = self.cfg.clone();
+        let worker = skyward_sys::worker::Worker::start("fastboot-return", move |tell| {
+            let result = (|| {
+                skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT).context("switch USB back to Recovery")?;
+                tell.tell(ReturnEvent::Preparing);
+                prepare_recovery(&cfg).context("prepare the Recovery partitions and services")
+            })();
+            tell.tell(ReturnEvent::Done(result));
+        });
+        let result = worker.and_then(|worker| {
+            let mut fds = vec![worker.fd(), self.inputs.fd()];
+            if let Some(c) = &self.control {
+                fds.push(c.fd());
             }
+            loop {
+                let _ = self.inputs.read()?;
+                if let Some(c) = &self.control {
+                    c.discard_pending()?;
+                }
+                for event in worker.events() {
+                    match event {
+                        ReturnEvent::Preparing => self.app.set_fastboot_return(FastbootReturn::Preparing),
+                        ReturnEvent::Done(result) => return result,
+                    }
+                }
+                let now = monotonic_ms();
+                self.tick(now)?;
+                self.show(now)?;
+                let due = self.app.deadline(now).unwrap_or(now + 1000);
+                wait(&fds, due.saturating_sub(monotonic_ms()).min(1000) as i32)?;
+            }
+        }).and_then(|prepared| self.finish_recovery(prepared));
+        if let Err(e) = result {
             let why = format!("{e:#}");
             eprintln!("fastbootd return failed: {why}");
             self.app.set_fastboot_return(FastbootReturn::Failed(why));
@@ -2841,15 +2877,16 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Bring up the slot's partitions and services as at boot.
-    fn enter_recovery(&mut self) -> Result<()> {
-        let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-        let programs = crate::prepare(self.cfg, slot)?;
+    /// Publish the readings and start on the home page once the mounts are ready.
+    fn finish_recovery(&mut self, prepared: PreparedRecovery) -> Result<()> {
+        untaken(&mut self.unread.details, "the phone's details", prepared.details.as_ref().err())?;
+        if let Ok(info) = prepared.details {
+            self.info = info;
+        }
         self.programs.clone_from(&self.cfg.services);
-        self.programs.extend(programs);
+        self.programs.extend(prepared.programs);
         self.read_at = Instant::now();
-        read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
-        self.app.state.app_thaw_available = offers_app_thaw(self.cfg);
+        self.app.state.app_thaw_available = prepared.app_thaw_available;
         self.fastboot = false;
         self.app.enter_recovery();
         if let Some(w) = self.systems_worker.as_mut() {

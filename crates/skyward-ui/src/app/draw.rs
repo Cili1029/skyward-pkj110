@@ -181,6 +181,13 @@ impl App {
     /// while a cable has just gone in, both as dark as the content stands
     /// as the panel goes off or comes up.
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
+        if let Some(step) = self.return_step() {
+            self.compose_page(out, f, info, clock, now);
+            let frame = now / RETURN_FRAME_MS;
+            widgets::return_spinner(out, &self.full_theme(), f, self.state.lang.pick(step), frame);
+            self.return_frame = Some(frame);
+            return;
+        }
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
         if charge < 1.0 {
             self.compose_page(out, f, info, clock, now);
@@ -917,6 +924,40 @@ mod tests {
         assert_eq!(lock(&mut app, Data::Erased), None, "nothing to open once wiped");
         let none = app.bar("12:00", &info());
         assert_eq!((none.slot, none.temp), (None, None), "a phone without slots or a fuel gauge");
+    }
+
+    #[test]
+    fn pkj110_home_shows_the_clock_with_or_without_a_battery_reading() {
+        let (w, h) = (1440, 3168);
+        let f = fonts();
+        for dark in [false, true] {
+            let mut app = App::new(Screen::Home, w, h, 4.0);
+            app.state.dark = dark;
+            app.state.data = Data::Open;
+            let mut device = DeviceInfo { panel: Some((w, h)), slot: Some(Slot::A), ..info() };
+            let mut screen = Canvas::new(w, h);
+            // Sample the two ends of the composed status bar. Reading the battery at two
+            // levels distinguishes its fill and digits from the neighbouring A and lock.
+            let sample = |screen: &Canvas, left: u32, right: u32| -> Vec<u8> {
+                (64..144).flat_map(|y| screen.data[((y * w + left) * 4) as usize..((y * w + right) * 4) as usize].iter().copied()).collect()
+            };
+            for level in [None, Some(30)] {
+                device.battery = level.map(|n| battery_at(n, Charge::Discharging));
+                app.compose(&mut screen, &f, &device, "12:09", 1000);
+                if level.is_none() {
+                    let unknown = sample(&screen, 1190, 1280);
+                    let background = &unknown[..4];
+                    assert!(unknown.chunks_exact(4).any(|pixel| pixel != background), "unknown battery must remain visible");
+                }
+                let clock = sample(&screen, 120, 400);
+                app.compose(&mut screen, &f, &device, "16:38", 1000);
+                assert!(sample(&screen, 120, 400) != clock, "the time changes on screen with dark={dark}, level={level:?}");
+            }
+            let low = sample(&screen, 1190, 1280);
+            device.battery = Some(battery_at(80, Charge::Discharging));
+            app.compose(&mut screen, &f, &device, "16:38", 1000);
+            assert!(sample(&screen, 1190, 1280) != low, "the battery level changes on screen with dark={dark}");
+        }
     }
 
     #[test]

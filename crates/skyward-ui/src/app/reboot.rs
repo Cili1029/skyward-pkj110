@@ -3,6 +3,8 @@
 
 use super::*;
 
+pub(super) const RETURN_FRAME_MS: u64 = 40;
+
 /// Where the reboot page sends the device, in the order it lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -52,7 +54,21 @@ pub enum FastbootReturn {
     Failed(String),
 }
 
+impl FastbootReturn {
+    pub(crate) fn step(&self) -> Option<Text> {
+        match self {
+            Self::SwitchingUsb => Some(texts::installing::SWITCHING_USB),
+            Self::Preparing => Some(texts::fastboot::PREPARING_PARTITIONS),
+            Self::Failed(_) => None,
+        }
+    }
+}
+
 impl App {
+    pub(super) fn return_step(&self) -> Option<Text> {
+        self.state.fastboot_return.as_ref().and_then(FastbootReturn::step)
+    }
+
     /// The runtime read whether fastbootd runs and how far a computer has
     /// the port: keep it and show it if it changed.
     pub fn set_fastboot(&mut self, running: bool, link: UsbLink) {
@@ -66,7 +82,7 @@ impl App {
     /// Show the return on the fastboot page, even if the panel was dark
     /// when the computer requested it.
     pub fn begin_fastboot_return(&mut self, now: u64) {
-        if matches!(self.state.fastboot_return, Some(FastbootReturn::SwitchingUsb | FastbootReturn::Preparing)) {
+        if self.return_step().is_some() {
             return;
         }
         self.drag = Drag::Idle;
@@ -75,7 +91,8 @@ impl App {
         self.end_charging();
         self.wake(now);
         self.curtain.jump(true);
-        *self.top_mut() = (Screen::Fastboot, 0.0, Focus::Unset);
+        let scroll = if self.screen() == Screen::Fastboot { self.top().1 } else { 0.0 };
+        *self.top_mut() = (Screen::Fastboot, scroll, Focus::Unset);
         self.settle_page();
         self.set_fastboot_return(FastbootReturn::SwitchingUsb);
     }
@@ -203,5 +220,40 @@ mod tests {
 
         app.set_fastboot_return(FastbootReturn::Failed("USB timed out".into()));
         assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::EnterRecovery));
+    }
+
+    #[test]
+    fn the_spinner_moves_above_the_unchanged_fastboot_menu_until_recovery_is_ready() {
+        let (f, i) = (fonts(), info());
+        let (w, h) = (400, 840);
+        let mut app = App::new(Screen::Fastboot, w, h, 1.0);
+        app.prefer_touch();
+        let (x, y) = spot(&mut app, &f, &i, Action::RebootTo(Target::PowerOff));
+        let mut before = Canvas::new(w, h);
+        app.compose(&mut before, &f, &i, "12:00", 0);
+        let mut frame = Canvas::new(w, h);
+        app.begin_fastboot_return(100);
+        app.compose(&mut frame, &f, &i, "12:00", 100);
+        let below_overlay = (100 * w * 4) as usize;
+        assert_eq!(before.data[below_overlay..], frame.data[below_overlay..], "the menu remains on screen");
+        let initial = frame.data[..below_overlay].to_vec();
+        assert_ne!(initial[..], before.data[..below_overlay]);
+        assert!(app.take_dirty());
+        assert!(app.tick(101).is_empty());
+        assert!(!app.take_dirty(), "no redraw before the next animation frame");
+        let next = app.deadline(101).unwrap();
+        assert!(next > 101 && next <= 101 + RETURN_FRAME_MS);
+        app.tick(next);
+        assert!(app.take_dirty());
+        app.compose(&mut frame, &f, &i, "12:00", next);
+        assert_ne!(initial[..], frame.data[..below_overlay], "the spinner advanced");
+        assert!(app.touch(Touch::Down(x, y), &f, next).is_empty());
+        assert!(app.touch(Touch::Up, &f, next).is_empty());
+        assert!(press(&mut app, Key::Power, next).is_empty());
+        app.tick(3_600_000);
+        assert!(app.display_on(), "even a slow return keeps its progress visible");
+        app.enter_recovery();
+        assert_eq!(app.screen(), Screen::Home);
+        assert!(app.return_step().is_none());
     }
 }

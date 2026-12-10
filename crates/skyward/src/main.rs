@@ -7,6 +7,14 @@ use skyward_sys::{bcb, Power};
 use skyward_vab::SnapshotState;
 use std::path::{Path, PathBuf};
 
+#[cfg(any(target_os = "android", all(unix, test)))]
+mod apk_paths;
+#[cfg(any(target_os = "android", test))]
+mod apk_resources;
+#[cfg(any(target_os = "android", all(unix, test)))]
+mod app_metadata;
+#[cfg(any(target_os = "android", all(unix, test)))]
+mod coloros_icon;
 #[cfg(target_os = "android")]
 mod backup;
 #[cfg(any(target_os = "android", all(unix, test)))]
@@ -561,6 +569,19 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     std::fs::write(FIRMWARE_FALLBACK, "1").with_context(|| format!("write 1 to {FIRMWARE_FALLBACK}"))?;
     if let Some(firmware) = &cfg.firmware {
         mount_firmware(&firmware.partition)?;
+        // PKJ110's stock recovery init starts the ADSP and its battery gauge
+        // when the firmware mount is announced. Init owns the loader sequence.
+        if cfg.device.codename == "OP5DD3L1" && firmware.partition == "modem" {
+            const MOUNTED: &str = "modem.partition.mounted";
+            if skyward_sys::prop(MOUNTED).as_deref() != Some("1")
+                && let Err(e) = skyward_sys::set_prop(MOUNTED, "1")
+            {
+                skyward_sys::kmsg(&format!("could not notify init of mounted modem firmware: {e:#}"))?;
+            }
+            if let Err(e) = start_adsp() {
+                skyward_sys::kmsg(&format!("the ADSP was not restarted for the battery gauge: {e:#}"))?;
+            }
+        }
     }
     for name in &cfg.partitions.mounted {
         let at = skyward_block::fstab::mount(name)?;
@@ -736,6 +757,36 @@ fn mount_firmware(partition: &str) -> Result<()> {
     std::fs::create_dir_all(shown).with_context(|| format!("make {}", shown.display()))?;
     skyward_block::mount::bind(&at, shown)?;
     skyward_sys::kmsg(&format!("{partition} is mounted on {}, shown at {}", at.display(), shown.display()))
+}
+
+/// The phone's fuel gauge reports through the ADSP, which the kernel asks to
+/// start before this binary has mounted the firmware partition: its images are
+/// not there yet, so it stays offline and no battery is published, and asking
+/// the ADSP loader afterwards fails because it reads that state. Ask the
+/// processor itself once the images are mounted, and only while the phone
+/// publishes no battery, so a running one is left alone.
+#[cfg(target_os = "android")]
+fn start_adsp() -> Result<()> {
+    const CLASS: &str = "/sys/class/remoteproc";
+    const BATTERY: &str = "/sys/class/power_supply/battery";
+    if Path::new(BATTERY).exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(CLASS).with_context(|| format!("read {CLASS}"))? {
+        let dir = entry?.path();
+        let name = std::fs::read_to_string(dir.join("name")).unwrap_or_default();
+        if !name.trim_end().ends_with("remoteproc-adsp") {
+            continue;
+        }
+        let state = dir.join("state");
+        if std::fs::read_to_string(&state).is_ok_and(|shown| shown.trim_end() == "running") {
+            return Ok(());
+        }
+        std::fs::write(&state, "start").with_context(|| format!("write start to {}", state.display()))?;
+        skyward_sys::kmsg(&format!("{CLASS}: asked the ADSP to start again for the battery gauge"))?;
+        return Ok(());
+    }
+    skyward_sys::kmsg(&format!("{CLASS}: this phone has no ADSP to start for a battery gauge"))
 }
 
 /// What the phone's own secure services read to tell the secure world which

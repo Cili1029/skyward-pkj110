@@ -1402,7 +1402,6 @@ ask_remove_running = "The phone goes back to the main system first, then the sec
 
 # The phone's own fastbootd serving the computer.
 [fastboot]
-returning = "Returning to Recovery"
 preparing_partitions = "Preparing partitions"
 return_failed = "Couldn't return to Recovery"
 status = "Status"
