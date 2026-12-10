@@ -55,10 +55,9 @@ fn read_settings(path: &Path) -> Result<Vec<u8>> {
 fn index(data: &[u8], wanted: &HashSet<&str>) -> Result<HashMap<String, String>> {
     let mut paths = HashMap::new();
     let mut record = |name: Option<&str>, code: Option<&str>| {
-        if let (Some(name), Some(code)) = (name, code) {
-            if wanted.contains(name) && code.len() < 4096 {
-                paths.insert(name.to_owned(), code.to_owned());
-            }
+        if let (Some(name), Some(code)) = (name, code)
+            && wanted.contains(name) && code.len() < 4096 {
+            paths.insert(name.to_owned(), code.to_owned());
         }
     };
     if !data.starts_with(b"ABX\0") {
@@ -108,13 +107,12 @@ fn index(data: &[u8], wanted: &HashSet<&str>) -> Result<HashMap<String, String>>
                 ensure!(attributes, "misplaced package index attribute");
                 let attr = reader.interned()?;
                 let value = reader.value(token >> 4)?;
-                if stack.len() == 2 && stack[1] == b"package" {
-                    if let Value::Text(bytes) = value {
-                        match attr {
-                            b"name" => name = std::str::from_utf8(bytes).ok(),
-                            b"codePath" => code = std::str::from_utf8(bytes).ok(),
-                            _ => {}
-                        }
+                if stack.len() == 2 && stack[1] == b"package"
+                    && let Value::Text(bytes) = value {
+                    match attr {
+                        b"name" => name = std::str::from_utf8(bytes).ok(),
+                        b"codePath" => code = std::str::from_utf8(bytes).ok(),
+                        _ => {}
                     }
                 }
             }
@@ -139,10 +137,9 @@ fn recovery_path(code: &str) -> Option<(PathBuf, &Path)> {
     }
     let rest = code.strip_prefix('/')?;
     let (mut partition, mut within) = rest.split_once('/')?;
-    if partition == "system" {
-        if let Some((alias @ ("product" | "system_ext" | "vendor" | "odm"), tail)) = within.split_once('/') {
-            (partition, within) = (alias, tail);
-        }
+    if partition == "system"
+        && let Some((alias @ ("product" | "system_ext" | "vendor" | "odm"), tail)) = within.split_once('/') {
+        (partition, within) = (alias, tail);
     }
     let oem = partition.starts_with("my_") && partition.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if !oem && !matches!(partition, "system" | "product" | "system_ext" | "vendor" | "odm" | "oem") {

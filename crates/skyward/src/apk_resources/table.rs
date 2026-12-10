@@ -78,7 +78,7 @@ impl<'a> Pool<'a> {
                 (((high & 0x7fff) << 16) | usize::from(ushort(bytes, 2)?), 4)
             } else { (high, 2) };
             if length > 2048 { return None; }
-            let words = bytes.get(pos..pos + length * 2)?.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]]));
+            let words = bytes.get(pos..pos + length * 2)?.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]]));
             char::decode_utf16(words).collect::<Result<String, _>>().ok()
         }
     }
@@ -221,6 +221,6 @@ pub(super) fn resolve<'a>(tables: &Tables<'a>, id: u32, lang: &str, icon: bool) 
         }
         work.extend(next.into_iter().rev());
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     found.into_iter().map(|(_, path, value)| (path, value)).collect()
 }

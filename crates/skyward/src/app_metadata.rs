@@ -154,6 +154,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reopening_a_cached_page_does_not_start_an_apk_worker() {
+        use skyward_ui::app::{Data, Screen};
+        let mut app = App::new(Screen::AppThaw, 480, 800, 1.0);
+        app.state.app_thaw_available = true;
+        app.state.data = Data::Open;
+        app.set_thaw_apps(Some(Ok(vec!["example.app".into()])));
+        let mut reader = Reader::default();
+        reader.seen.insert(app.state.lang, AppThawMetadata::new("example.app".into(), Some("示例".into()), None));
+        reader.update(&mut app);
+        assert!(reader.submitted.is_some());
+        assert!(reader.fd().is_none());
+    }
+
+    #[test]
     fn what_was_read_once_is_kept_for_its_language_and_bounded() {
         let mut seen = Seen::default();
         seen.insert(Lang::Hans, AppThawMetadata::new("a.test".into(), Some("甲".into()), None));

@@ -123,11 +123,11 @@ impl AppIcon {
             for x in 0..w {
                 let (sx, sy) = ((2 * x + 1) * sw / (2 * w), (2 * y + 1) * sh / (2 * h));
                 let offset = (sy * sw + sx) as usize * channels;
-                let color = match data.get(offset..offset + channels)? {
-                    &[r, g, b, a] => Rgba { r, g, b, a },
-                    &[r, g, b] => Rgba::rgb(r, g, b),
-                    &[v, a] => Rgba::rgb(v, v, v).with_alpha(a),
-                    &[v] => Rgba::rgb(v, v, v),
+                let color = match *data.get(offset..offset + channels)? {
+                    [r, g, b, a] => Rgba { r, g, b, a },
+                    [r, g, b] => Rgba::rgb(r, g, b),
+                    [v, a] => Rgba::rgb(v, v, v).with_alpha(a),
+                    [v] => Rgba::rgb(v, v, v),
                     _ => return None,
                 };
                 pixels.push(color);

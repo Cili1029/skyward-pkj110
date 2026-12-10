@@ -947,7 +947,7 @@ mod tests {
                 if level.is_none() {
                     let unknown = sample(&screen, 1190, 1280);
                     let background = &unknown[..4];
-                    assert!(unknown.chunks_exact(4).any(|pixel| pixel != background), "unknown battery must remain visible");
+                    assert!(unknown.as_chunks::<4>().0.iter().any(|pixel| pixel != background), "unknown battery must remain visible");
                 }
                 let clock = sample(&screen, 120, 400);
                 app.compose(&mut screen, &f, &device, "16:38", 1000);

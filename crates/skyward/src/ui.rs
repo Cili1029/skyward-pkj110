@@ -2871,14 +2871,14 @@ impl Pages<'_> {
         self.surface.settle()?;
         enum ReturnEvent {
             Preparing,
-            Done(Result<PreparedRecovery>),
+            Done(Result<Box<PreparedRecovery>>),
         }
         let cfg = self.cfg.clone();
         let worker = skyward_sys::worker::Worker::start("fastboot-return", move |tell| {
             let result = (|| {
                 skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT).context("switch USB back to Recovery")?;
                 tell.tell(ReturnEvent::Preparing);
-                prepare_recovery(&cfg).context("prepare the Recovery partitions and services")
+                prepare_recovery(&cfg).map(Box::new).context("prepare the Recovery partitions and services")
             })();
             tell.tell(ReturnEvent::Done(result));
         });
@@ -2904,7 +2904,7 @@ impl Pages<'_> {
                 let due = self.app.deadline(now).unwrap_or(now + 1000);
                 wait(&fds, due.saturating_sub(monotonic_ms()).min(1000) as i32)?;
             }
-        }).and_then(|prepared| self.finish_recovery(prepared));
+        }).and_then(|prepared| self.finish_recovery(*prepared));
         if let Err(e) = result {
             let why = format!("{e:#}");
             eprintln!("fastbootd return failed: {why}");
