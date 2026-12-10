@@ -595,9 +595,9 @@ mod app_thaw_tests {
         spot(&mut app, &fonts, &info, Action::PickAppThaw(0));
         tap(&mut app, &fonts, &info, Action::PickAppThaw(0));
         let drawn = crate::canvas::take_watched().drawn;
-        assert!(drawn.iter().any(|d| d.text == package), "the ID is the name when the app gives none");
-        let heading = Lang::Hans.pick(texts::app_thaw::PACKAGE);
-        assert!(!drawn.iter().any(|d| d.text == heading), "a package is never shown under a heading of its own");
+        let shown: Vec<_> = drawn.iter().filter(|d| d.text == package).collect();
+        assert_eq!(shown.len(), 1, "the ID is the name when the app gives none, written once");
+        assert!(shown[0].top > 0.0, "it stands in the card, not in a heading of its own");
     }
 }
 

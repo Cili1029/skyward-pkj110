@@ -2786,8 +2786,29 @@ mod tests {
     }
 
     #[test]
-    fn the_battery_fills_its_level_in_the_colour_of_its_state() {
-        let f = crate::font::bundled();
+    fn an_app_with_no_name_of_its_own_is_titled_by_its_package_alone() {
+        let (f, t) = (crate::font::bundled(), Theme::light(1200, 2608, 3.0));
+        let mut c = Canvas::new(1200, 600);
+        let package = "com.example.nameless";
+        crate::canvas::watch_texts();
+        let bottom = app_info_card(&mut c, &t, &f, 100.0, None, package, None);
+        let drawn = crate::canvas::take_watched().drawn;
+        assert_eq!(drawn.len(), 1, "the package is written alone, with no heading over it");
+        assert_eq!(drawn[0].text, package);
+        let middle = 100.0 + (bottom - 100.0) / 2.0;
+        let centre = drawn[0].top + (drawn[0].bottom - drawn[0].top) / 2.0;
+        assert!((centre - middle).abs() <= 1.0, "it stands in the middle of the card: {centre} against {middle}");
+        crate::canvas::watch_texts();
+        app_info_card(&mut c, &t, &f, 100.0, Some("示例应用"), package, None);
+        let drawn = crate::canvas::take_watched().drawn;
+        assert_eq!(drawn.len(), 2, "the name the app gives itself, over its package");
+        let named = drawn.iter().find(|d| d.text == "示例应用").expect("the name");
+        let id = drawn.iter().find(|d| d.text == package).expect("the package under it");
+        assert!(named.top < id.top, "the name is the title and the package the line under it");
+    }
+
+    #[test]
+    fn the_battery_fills_its_level_in_the_colour_of_its_state() {        let f = crate::font::bundled();
         let t = Theme::light(1200, 2608, 3.0);
         let ink = t.pal.battery;
         let (right, cy) = (1000.0, 77.0);

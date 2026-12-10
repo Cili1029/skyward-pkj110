@@ -1906,6 +1906,10 @@ fn app_thaw(cx: &Ctx) -> Frame {
                 let rows = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::DECRYPT))]);
                 out.extend(hits(&rows.rows, &[Action::Open(Screen::Decrypt)]));
                 rows.bottom
+            } else if why.is_empty() {
+                // Asked for before the storage was open, and asked for again:
+                // it is still being read, not failed.
+                widgets::paragraph(&mut c, t, f, top, l.pick(text::READING))
             } else {
                 let y = widgets::paragraph(&mut c, t, f, top, l.pick(text::FAILED));
                 widgets::footnote(&mut c, t, f, y, why)
