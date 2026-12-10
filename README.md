@@ -57,7 +57,7 @@ bash ports/pkj110/build.sh \
   "target/PKJ110-622-Skyward-local-$(date +%Y%m%d-%H%M%S).img"
 ```
 
-`stock-recovery.img` 取自 `PKJ110_15.0.1.622.zip`。构建脚本校验底包，产物应为 `104857600` 字节，并打印 SHA-256。已有 WSL Ubuntu 环境时，也可从源码根目录运行下面的命令。脚本会安装所需工具，并从仓库旁的 `官方相关文件/recovery.img` 读取底包。
+`stock-recovery.img` 取自 `PKJ110_15.0.1.622.zip`，其 SHA-256 为 `0e7a70cc6c1c0c8ef63763a2b9efd818cb4b4258ba329503bd7d7d212ee69108`。构建脚本校验底包，产物应为 `104857600` 字节，并打印 SHA-256。已有 WSL Ubuntu 环境时，也可从源码根目录运行下面的命令。脚本会安装所需工具，并从仓库旁的 `官方相关文件/recovery.img` 读取底包。
 
 ```bash
 bash ports/pkj110/build-wsl.sh "target/PKJ110-622-Skyward-local-$(date +%Y%m%d-%H%M%S).img"
@@ -69,27 +69,14 @@ bash ports/pkj110/build-wsl.sh "target/PKJ110-622-Skyward-local-$(date +%Y%m%d-%
 
 打包时从输出文件名末尾读取移植版版本号。例如，`bash ports/pkj110/build-wsl.sh target/PKJ110-622-Skyward-v0.1.2.img` 会在「设置 → 关于」显示 `PKJ110 移植版 v0.1.2`，同时列出上游 Skyward 版本。测试包可以使用 `v0.1.2-rc.1.img` 后缀。文件名没有版本号时，脚本优先使用当前干净提交上的本地版本标签，其余 Git 构建显示 `dev-提交号`，有未提交改动时附加 `-dirty`。
 
-| 镜像 | SHA-256 |
-| --- | --- |
-| 正式版 `PKJ110-622-Skyward-v0.1.3.img` | `b817f34e70534a9bb806bb0be1236f39df8bb90edc79e22714590aee0a749d46` |
-| 已发布的 `PKJ110-622-Skyward-v0.1.2.img`（Git 标签 `v0.1.2`） | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
-| 已通过实机验收的 `PKJ110-622-Skyward-v0.1.2-rc.13.img`（候选版历史校验值） | `544a419b96db8199daf4cc4009cd8313059269a30386986084d5a38c13b27094` |
-| `PKJ110-622-Skyward-v0.1.2-rc.12.img`（清理解冻页旧的锁定等待逻辑） | `0a96965a90263b0a6a349a6ea73ac6a3f9f6aeee4337a627bef35cdc1dd62771` |
-| `PKJ110-622-Skyward-v0.1.2-rc.11.img` | `dbb687cc7e4013fecd442e7efa7eb27798462e7fe57fb69d9cc01188da5982ab` |
-| `PKJ110-622-Skyward-v0.1.2-rc.10.img` | `f415928257a67f6833f613b3d6e7fdd4341cc21bf44116645701209f42f7679d` |
-| `PKJ110-622-Skyward-v0.1.2-rc.9.img` | `3cf1bec914376dbe6aaf445842a2d904468f38bc79322702cbba40591eb53f12` |
-| `PKJ110-622-Skyward-v0.1.2-rc.8.img`（`rc.7` 加确认页标题修正） | `ad051240d215f9d59bf4c9b6ba66ab307a81a6d64ef64607daa8d9a9ee29f04e` |
-| 已实测电量、电池温度、应用图标与中文名的 `PKJ110-622-Skyward-v0.1.2-rc.7.img` | `982551d61b02e54f6b0b9412b7f1953c9a05e528f027c76f3f9cb301e17af963` |
-| `PKJ110-622-Skyward-v0.1.2-rc.6.img` | `43fc3977031b40967803841a09a719d1c0d6c528b5570207fd414dee1bed8d3e` |
-| `PKJ110-622-Skyward-v0.1.2-rc.5.img` | `32c8e8e6dd162f78b8e556e86afbe1d6f8eda9e75d44054489699365d16c6633` |
-| `PKJ110-622-Skyward-v0.1.2-rc.4.img` | `6ff733b4f590b58f4253097373794927f07f6fe129b72d9e5e082a5a4d960608` |
-| 已实测三态 Shift 键的 `PKJ110-622-Skyward-v0.1.2-rc.3.img` | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
-| 已实测 MTP 等待解密和终端 TXT 导入的 `PKJ110-622-Skyward-v0.1.2-rc.2.img` | `2ca8b766f7b34bdb132da5d763d023963523fbf1480af9a77f2562ec24fdfbf6` |
-| 已通过实机回归的 `PKJ110-622-Skyward-v0.1.2-rc.1.img` | `c61f0270c775c97e43d54c111c9c87d4fbf6dd96f9d3196a995b039683ce1780` |
-| `.622` 原厂 `recovery.img` | `0e7a70cc6c1c0c8ef63763a2b9efd818cb4b4258ba329503bd7d7d212ee69108` |
-| 已实测的 `PKJ110-622-Skyward-app-thaw-auto-rollback-test1.img` | `982d61abcfab11b13fcb96233e8c0089d03b41a955905483684a91728152d2ca` |
-| 已实测的 `PKJ110-622-Skyward-decrypt-feedback-test1.img` | `d5a89beab4aea131a54f492045eec0295a587bb0075f5a61e8eda552eb2620ad` |
-| 已实测的 `PKJ110-622-Skyward-haptics-test1.img` | `e0b8803ecced6303ae86e5997219e58ca40c320cfbc45d20b8429510a216ecce` |
+## 正式发行镜像校验
+
+| 版本 | GitHub 发行附件 | SHA-256 |
+| --- | --- | --- |
+| v0.1.3 | `PKJ110-622-Skyward-v0.1.3.img` | `b817f34e70534a9bb806bb0be1236f39df8bb90edc79e22714590aee0a749d46` |
+| v0.1.2 | `PKJ110-622-Skyward-v0.1.2.img` | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
+| v0.1.1 | `PKJ110-622-Skyward-v0.1.1.img` | `982d61abcfab11b13fcb96233e8c0089d03b41a955905483684a91728152d2ca` |
+| v0.1.0 | `PKJ110-622-Skyward-app-thaw-write.img` | `66bc455bae08898d0bf665773e35a6f6a638a9b18bf23787f05a4381a2864d36` |
 
 ## 原厂 OTA 验收
 
