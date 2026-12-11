@@ -601,7 +601,6 @@ general = "General"
 file_transfer = "File transfer"
 file_transfer_note = "When on, a computer can manage the files in internal storage, once it is decrypted."
 file_transfer_waiting = "On, waiting for decryption"
-debugging = "Debugging"
 about = "About"
 
 # Where the phone can restart to.
@@ -613,8 +612,9 @@ current = "{slot} (current)"
 
 [reboot.target]
 system = "System"
-recovery = "Recovery"
-fastboot_note = "Userspace fastbootd"
+recovery = "Recovery mode"
+fastboot_note = "Userspace mode"
+bootloader_note = "Device bootloader"
 edl_note = "Qualcomm emergency download"
 power_off = "Power off"
 
@@ -898,6 +898,7 @@ in_specs = "Settings > About phone > All specs"
 # them in Latin ones. The English words answer in every language, so the
 # names every language borrows, such as adb and ota, are given here alone.
 [search.keys]
+decrypt = "decrypt unlock"
 dual_boot = "dualboot multiboot linux"
 install = "install"
 from_storage = "sdcard zip"

@@ -338,6 +338,9 @@ impl App {
             self.button_chip = Some((t.dark, art, x, y));
         }
         let slide = self.slid(now);
+        if slide.is_none() && self.transfer_reveal.is_some() {
+            self.reveal_transfer_switch(now);
+        }
         if self.frame.as_ref().is_some_and(|fr| fr.hero.is_none()) {
             // What of the page is on screen, drawn if it has not been yet.
             // While it slides in, that is its columns come in, and a
@@ -535,18 +538,10 @@ impl App {
                 draw_faded(out, big, 0.0, -frame.title_lift(offset), t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
             }
         }
-        // The search page's round button and the home page's search bar
-        // darken at once under a finger.
-        if let Some(a) = pressing.filter(|a| matches!(a, Action::CloseSearch | Action::Open(Screen::Search))) {
-            let r = frame.hits.iter().find(|h| h.action == a).expect("a button held down is on its page").rect;
-            match frame.shown(r, offset) {
-                Some(r) if a == Action::CloseSearch => widgets::cancel_held(out, t, r),
-                Some(r) => widgets::search_bar_held(out, t, r),
-                None => {}
-            }
-        }
-        if let Some(caret) = frame.caret.as_ref().filter(|_| view.caret) {
-            out.lay(&caret.art, caret.x, caret.y - offset as i32, 1.0);
+        if pressing == Some(Action::Open(Screen::Search))
+            && let Some(bar) = frame.fold.and_then(|fold| fold.shown(offset))
+        {
+            widgets::search_bar_held(out, t, bar);
         }
         let bar = view.bar;
         let strip = frame.pinned.as_ref().map(|p| (p, pinned_top(t, p, offset)));
@@ -564,7 +559,15 @@ impl App {
         }
         if let Some((p, top)) = strip {
             out.put(&p.canvas, top.round() as i32);
+            if pressing == Some(Action::CloseSearch) {
+                let (_, cancel) = widgets::search_layout(t);
+                widgets::cancel_held(out, t, cancel);
+            }
             shine(out, Group::Strip);
+        }
+        if let Some(caret) = frame.caret.as_ref().filter(|_| view.caret) {
+            let dy = if screen == Screen::Search { 0 } else { offset as i32 };
+            out.lay(&caret.art, caret.x, caret.y - dy, 1.0);
         }
         if let Some(d) = &frame.dock {
             out.put(&d.canvas, (out.h - d.canvas.h) as i32);
@@ -699,6 +702,7 @@ impl App {
     /// Put the page back where it rests, for a page just opened or returned
     /// to; its first frame shows the bar as its scroll has it.
     pub(super) fn settle_page(&mut self) {
+        self.transfer_reveal = None;
         self.height = 0.0;
         self.fling = None;
         self.glide = None;
@@ -861,13 +865,15 @@ mod tests {
         for cap in [Cap::Char('b'), Cap::Char('f'), Cap::Space, Cap::Backspace, Cap::Shift, Cap::Char('q')] {
             let (x, y) = spot(&mut app, &f, &i, Action::Type(cap));
             app.touch(Touch::Down(x, y), &f, 0);
-            assert!(app.frame.is_some() && !app.stale.is_empty() || cap == Cap::Shift, "{cap:?}: the key held is drawn again on its own");
+            assert!(app.frame.is_some() && app.stale.is_empty(), "{cap:?}: pressing a docked key leaves the results intact");
             app.compose(&mut out, &f, &i, "12:00", 0);
-            assert!(app.frame.as_ref().unwrap().canvas.data == anew(&app).canvas.data, "{cap:?} held down");
+            assert!(app.frame.as_ref().unwrap().dock.as_ref().unwrap().canvas.data == anew(&app).dock.unwrap().canvas.data, "{cap:?} held down");
             app.touch(Touch::Up, &f, 0);
             app.compose(&mut out, &f, &i, "12:00", 0);
-            let (drawn, fresh) = (app.frame.as_ref().unwrap(), anew(&app));
+            let fresh = anew(&app);
+            let drawn = app.whole_frame(&f, &i);
             assert!(drawn.canvas.data == fresh.canvas.data, "{cap:?} typed");
+            assert!(drawn.dock.as_ref().unwrap().canvas.data == fresh.dock.unwrap().canvas.data, "{cap:?} keyboard released");
             assert_eq!(drawn.hits.iter().map(|h| h.action).collect::<Vec<_>>(), fresh.hits.iter().map(|h| h.action).collect::<Vec<_>>(), "{cap:?} typed");
         }
         assert_eq!(app.state.search, "bfQ");

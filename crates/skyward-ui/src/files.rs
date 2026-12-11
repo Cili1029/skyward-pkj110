@@ -239,32 +239,69 @@ pub fn rows(t: &Theme, f: &Fonts, entries: &[FileRow], action: fn(usize) -> Acti
 /// `now` in `zone`, and a chevron for what opens as a folder.
 #[allow(clippy::too_many_arguments)]
 pub fn row(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, e: &FileRow, now: i64, zone: &TimeZone) {
+    c.clear(page(t));
+    let icon = match e.kind {
+        FileKind::Folder { .. } | FileKind::Link { folder: true, .. } => None,
+        FileKind::Special => Some(FileType::Other),
+        _ => Some(file_type(&e.name)),
+    };
+    let rect = Rect::new(0.0, 0.0, t.m.w as f32, c.h as f32);
+    entry_line(c, t, f, rect, &e.name, &fmt::file_line(l, e, now, zone), icon);
+}
+
+pub fn storage_shortcut(c: &mut Canvas, t: &Theme, f: &Fonts, title: &str) -> Rect {
+    let rect = Rect::new(0.0, t.m.dp(ROWS_TOP_DP).round(), t.m.w as f32, t.m.dp(ROW_DP).round());
+    // Its own strip of page, so what it is drawn over need not be the page's.
+    c.fill_rect(rect.x, rect.y, rect.w, rect.h, page(t));
+    entry_line(c, t, f, rect, title, "/sdcard", None);
+    let size = t.m.dp(ICON_DP);
+    let (x, y) = (side(t), rect.centre().1 - size / 2.0);
+    storage_mark(c, x, y, size);
+    rect
+}
+
+/// A cylinder on the belly of an icon 40 units square, as a storehouse is
+/// drawn: its top, its two sides, and the arc of its foot.
+fn storage_mark(c: &mut Canvas, x: f32, y: f32, size: f32) {
+    let u = size / 40.0;
+    let ink = Rgba::rgb(151, 91, 31);
+    let at = |v: f32, w: f32| (x + v * u, y + w * u);
+    c.stroke_ellipse(x + 20.0 * u, y + 18.4 * u, 5.8 * u, 2.0 * u, 1.6 * u, ink);
+    for side in [14.2_f32, 25.8] {
+        let (a, b) = (at(side, 18.4), at(side, 27.8));
+        c.line(a.0, a.1, b.0, b.1, 1.6 * u, ink);
+    }
+    let foot: Vec<(f32, f32)> = (0..=10)
+        .map(|k| {
+            let a = std::f32::consts::PI * k as f32 / 10.0;
+            at(20.0 + 5.8 * a.cos(), 27.8 + 2.0 * a.sin())
+        })
+        .collect();
+    for pair in foot.windows(2) {
+        c.line(pair[0].0, pair[0].1, pair[1].0, pair[1].1, 1.6 * u, ink);
+    }
+}
+
+fn entry_line(c: &mut Canvas, t: &Theme, f: &Fonts, rect: Rect, title: &str, detail: &str, file: Option<FileType>) {
     let m = &t.m;
     let p = palette(t);
-    c.clear(p.page);
-    let cy = c.h as f32 / 2.0;
+    let cy = rect.centre().1;
     let size = m.dp(ICON_DP);
-    let folder = matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
     let (ix, iy) = (side(t), cy - size / 2.0);
-    if folder {
-        folder_icon(c, ix, iy, size);
-    } else {
-        let kind = match e.kind {
-            FileKind::Special => FileType::Other,
-            _ => file_type(&e.name),
-        };
-        file_icon(c, f, ix, iy, size, p.page, kind);
+    match file {
+        Some(kind) => file_icon(c, f, ix, iy, size, p.page, kind),
+        None => {
+            folder_icon(c, ix, iy, size);
+            chevron(c, t, cy, p.chevron);
+        }
     }
     let (x, w) = (text_x(t), name_width(t));
-    let lines = name_lines(&f.heading, m.dp(NAME_DP), &e.name, w);
+    let lines = name_lines(&f.heading, m.dp(NAME_DP), title, w);
     for (k, line) in lines.iter().enumerate() {
-        c.text_top(&f.heading, line, x, m.dp(NAME_TOP_DP + NAME_LINE_DP * k as f32), m.dp(NAME_DP), p.name, None);
+        c.text_top(&f.heading, line, x, rect.y + m.dp(NAME_TOP_DP + NAME_LINE_DP * k as f32), m.dp(NAME_DP), p.name, None);
     }
-    let base = m.dp(LINE_BASE_DP + NAME_LINE_DP * (lines.len() - 1) as f32);
-    c.text(&f.value, &fmt::file_line(l, e, now, zone), x, base, m.dp(LINE_DP), p.line, Some(w));
-    if folder {
-        chevron(c, t, cy, p.chevron);
-    }
+    let base = rect.y + m.dp(LINE_BASE_DP + NAME_LINE_DP * (lines.len() - 1) as f32);
+    c.text(&f.value, detail, x, base, m.dp(LINE_DP), p.line, Some(w));
 }
 
 /// A folder 40 units square scaled to `size`: an amber back with its tab,

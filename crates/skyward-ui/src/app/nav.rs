@@ -468,7 +468,7 @@ mod tests {
             (Screen::Advanced, Screen::Logs),
             (Screen::Settings, Screen::Language),
             (Screen::Settings, Screen::TimeZone),
-            (Screen::Settings, Screen::Terminal),
+            (Screen::Settings, Screen::About),
             (Screen::About, Screen::Logs),
             (Screen::Specs, Screen::License),
             (Screen::Specs, Screen::FontLicense),

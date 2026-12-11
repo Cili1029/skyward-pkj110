@@ -4,15 +4,15 @@
 use super::*;
 
 /// Which sidebar root entry owns `screen`, for highlighting the active item.
-pub(super) fn sidebar_section(screen: Screen, restore_job: bool) -> Option<Screen> {
+fn sidebar_section(screen: Screen, state: &State) -> Option<Screen> {
     match screen {
         Screen::About | Screen::Specs | Screen::License | Screen::FontLicense => Some(Screen::About),
         Screen::Update => Some(Screen::Update),
         Screen::Slot => Some(Screen::Slot),
-        Screen::Systems => Some(Screen::Systems),
+        Screen::Systems => Some(if state.systems_on_home() { Screen::Systems } else { Screen::Advanced }),
         Screen::Install | Screen::Choose(_) | Screen::Installing => Some(Screen::Install),
         Screen::Backup => Some(Screen::Backup),
-        Screen::BackupJob => Some(if restore_job { Screen::Restore } else { Screen::Backup }),
+        Screen::BackupJob => Some(if state.restore.is_some() { Screen::Restore } else { Screen::Backup }),
         Screen::Restore | Screen::RestoreBackup => Some(Screen::Restore),
         Screen::Mount => Some(Screen::Mount),
         Screen::Decrypt => Some(Screen::Decrypt),
@@ -263,13 +263,12 @@ impl App {
 
     /// Which home sidebar item corresponds to the currently active detail tree.
     pub(super) fn sidebar_active(&self) -> Option<Screen> {
-        let restore = self.state.restore.is_some();
-        if let Some((Screen::Search, ..)) = self.stack.get(1) {
-            return split::sidebar_section(self.screen(), restore);
+        if self.screen() == Screen::Systems || matches!(self.stack.get(1), Some((Screen::Search, ..))) {
+            return sidebar_section(self.screen(), &self.state);
         }
         self.stack
             .get(1)
-            .map(|(s, _, _)| split::sidebar_section(*s, restore).unwrap_or(*s))
+            .map(|(s, _, _)| sidebar_section(*s, &self.state).unwrap_or(*s))
     }
 
     /// Compose the left navigation sidebar onto `sp.canvas`.
@@ -752,7 +751,7 @@ mod tests {
 
         let sw = crate::theme::sidebar_width(TW, TPPD) as f32;
         app.compose(&mut out, &f, &i, "12:00", 200);
-        let close = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::CloseSearch).unwrap().rect.centre();
+        let close = spot(&mut app, &f, &i, Action::CloseSearch);
         app.touch(Touch::Down(sw + close.0, close.1), &f, 300);
         app.touch(Touch::Up, &f, 320);
         assert_eq!(app.screen(), Screen::Wipe);
@@ -932,7 +931,7 @@ mod tests {
         assert_eq!(app.screen(), Screen::Search);
         app.compose(&mut out, &f, &i, "12:00", 4000);
 
-        let close = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::CloseSearch).unwrap().rect.centre();
+        let close = spot(&mut app, &f, &i, Action::CloseSearch);
         app.touch(Touch::Down(sw as f32 + close.0, close.1), &f, 4100);
         app.touch(Touch::Up, &f, 4120);
         assert_eq!(app.screen(), Screen::Settings);

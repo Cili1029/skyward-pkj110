@@ -20,6 +20,11 @@ impl App {
                     self.open(Screen::AppThawConfirm);
                 }
             }
+            Action::LocateFileTransfer => {
+                self.open(Screen::Settings);
+                self.transfer_reveal = Some(TransferReveal::AfterPageOpens);
+                return self.arrive_at(Screen::Settings);
+            }
             Action::Open(s) => {
                 // The thaw page reads the installed system's own package state,
                 // so it is there only once internal storage is open. Its own
@@ -357,8 +362,18 @@ impl App {
             }
             Action::ClearSearch => {
                 self.state.search.clear();
+                self.top_mut().1 = 0.0;
                 self.edits += 1;
                 self.refresh();
+            }
+            Action::OpenInternalStorage => {
+                if !self.state.data.storage_open() {
+                    self.say(l.pick(texts::toast::OPEN_DATA_FIRST), now);
+                    return Vec::new();
+                }
+                let scroll = self.top().1;
+                self.state.files.leave(scroll);
+                return vec![Effect::ReadDir("/sdcard".into())];
             }
             Action::OpenEntry(i) => {
                 let entry = self.state.files.entry(i).clone();
@@ -476,7 +491,7 @@ impl App {
             Cap::Enter => match self.screen() {
                 Screen::Search => {
                     if let Some(first) = search::find_on(&self.state.search, l, |screen| self.state.offers(screen)).first() {
-                        return self.act(Action::Open(first.screen), now);
+                        return self.act(first.action, now);
                     }
                 }
                 Screen::Decrypt if self.state.code.is_empty() => self.say(l.pick(texts::toast::ENTER_LOCK), now),
@@ -504,7 +519,13 @@ impl App {
         }
         // What is typed shows above the keyboard, which stays as it was
         // while its keys do.
-        if matches!(cap, Cap::Char(_) | Cap::Space | Cap::Backspace) && self.state.keyboard == keyboard {
+        if self.screen() == Screen::Search {
+            if matches!(cap, Cap::Char(_) | Cap::Space | Cap::Backspace) {
+                self.top_mut().1 = 0.0;
+                self.seek = None;
+            }
+            self.refresh();
+        } else if matches!(cap, Cap::Char(_) | Cap::Space | Cap::Backspace) && self.state.keyboard == keyboard {
             let t = self.theme();
             self.refresh_rows(0, (t.m.h as f32 - widgets::keyboard_height(&t)).floor() as u32);
         } else {
@@ -680,6 +701,62 @@ mod tests {
         assert_eq!(app.screen(), Screen::ScreenOff, "return opens the first result");
         app.key(Key::Back, 0);
         assert_eq!(app.screen(), Screen::Search);
+    }
+
+    #[test]
+    fn scrolling_search_reaches_the_last_result_above_the_fixed_keyboard() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Search, &f, &i);
+        type_text(&mut app, &f, &i, "s");
+        let key = spot(&mut app, &f, &i, Action::Type(Cap::Enter));
+        let clear = spot(&mut app, &f, &i, Action::ClearSearch);
+        let last = *app.frame(&f, &i).hits.last().unwrap();
+        let max = app.max_scroll();
+        assert!(max > 0.0 && last.rect.centre().1 > key.1);
+        scroll_to(&mut app, &f, max, 1000);
+        assert_eq!(spot(&mut app, &f, &i, Action::Type(Cap::Enter)), key);
+        assert_eq!(spot(&mut app, &f, &i, Action::ClearSearch), clear);
+        let (x, y) = last.rect.centre();
+        let visible_y = y - app.top().1;
+        assert!(visible_y < H as f32 - app.frame(&f, &i).dock.as_ref().unwrap().canvas.h as f32);
+        app.touch(Touch::Down(x, visible_y), &f, 2000);
+        app.touch(Touch::Up, &f, 2001);
+        assert_eq!(Action::Open(app.screen()), last.action);
+    }
+
+    #[test]
+    fn opening_file_transfer_from_search_reveals_the_switch() {
+        let (f, i) = (fonts(), info());
+        for action in [Action::LocateFileTransfer, Action::Type(Cap::Enter)] {
+            let mut app = opened(Screen::Search, &f, &i);
+            type_text(&mut app, &f, &i, "mtp");
+            let enabled = app.state.file_transfer;
+            assert!(tap_at(&mut app, &f, &i, action, 1000).is_empty());
+            assert_eq!(app.screen(), Screen::Settings);
+            let rect = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Toggle(Switch::FileTransfer)).unwrap().rect;
+            let mut out = Canvas::new(W, H);
+            let mut intermediate = false;
+            let mut highlighted = false;
+            assert_eq!(app.top().1, 0.0);
+            for now in (1000..=3500).step_by(40) {
+                app.tick(now);
+                app.compose(&mut out, &f, &i, "12:00", now);
+                if let Some((target, _)) = app.seek {
+                    intermediate |= app.top().1 > 0.0 && app.top().1 < target;
+                    assert!(app.row_press.is_none());
+                }
+                if let Some(press) = app.row_press {
+                    highlighted = true;
+                    assert!(rect.y + rect.h - app.top().1 <= H as f32);
+                    assert_eq!(press.rect, rect);
+                    assert_eq!(press.fall, Some(press.rise + 700));
+                }
+            }
+            assert!(intermediate && highlighted);
+            assert_eq!(app.state.file_transfer, enabled);
+            app.tick(5000);
+            assert!(app.row_press.is_none());
+        }
     }
 
     #[test]

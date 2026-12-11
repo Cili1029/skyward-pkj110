@@ -331,6 +331,20 @@ impl State {
 }
 
 impl App {
+    pub(super) fn reveal_transfer_switch(&mut self, now: u64) {
+        let Some(rect) = self.frame.as_ref().and_then(|frame| frame.hits.iter()
+            .find(|hit| hit.action == Action::Toggle(Switch::FileTransfer)).map(|hit| hit.rect)) else { return };
+        if self.transfer_reveal == Some(TransferReveal::AfterPageOpens) {
+            let target = (rect.centre().1 - self.h as f32 / 2.0).clamp(0.0, self.max_scroll());
+            self.seek_to(target, now);
+            self.transfer_reveal = Some(TransferReveal::Scrolling);
+        }
+        if self.seek.is_none() {
+            self.transfer_reveal = None;
+            self.row_press = Some(RowPress { rect, rise: now, fall: Some(now + 700) });
+        }
+    }
+
     /// The installed system is set to the time zone the tz database names
     /// `name`: the clock keeps it while the system's zone is followed.
     pub fn set_system_zone(&mut self, name: &str) -> Result<()> {
@@ -422,7 +436,8 @@ mod tests {
         assert!(app.state.file_transfer, "on until turned off");
         let (_, y) = spot(&mut app, &f, &i, Action::Toggle(Switch::FileTransfer));
         if y > H as f32 * 0.9 {
-            scroll_to(&mut app, &f, y - H as f32 * 0.8, 0);
+            let target = (y - H as f32 * 0.8).min(app.max_scroll());
+            scroll_to(&mut app, &f, target, 0);
         }
         assert_eq!(tap_at(&mut app, &f, &i, Action::Toggle(Switch::FileTransfer), 2000), [Effect::FileTransfer(false)]);
         assert!(!app.state.file_transfer);

@@ -393,6 +393,20 @@ mod tests {
     use skyward_install::Failure;
 
     #[test]
+    fn internal_storage_shortcut_opens_sdcard_only_from_root() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Advanced, W, H, PPD);
+        tap(&mut app, &f, &i, Action::Open(Screen::Files));
+        assert!(tap(&mut app, &f, &i, Action::OpenInternalStorage).is_empty());
+        assert_eq!(app.screen(), Screen::Files);
+        app.state.data = Data::Open;
+        assert_eq!(tap(&mut app, &f, &i, Action::OpenInternalStorage), [Effect::ReadDir("/sdcard".into())]);
+        app.set_files("/sdcard".into(), Ok(Vec::new()), LISTED);
+        assert!(app.frame(&f, &i).hits.iter().all(|h| h.action != Action::OpenInternalStorage));
+        assert_eq!(app.key(Key::Back, 1000), [Effect::ReadDir("/".into())]);
+    }
+
+    #[test]
     fn the_file_manager_walks_folders_and_back_up_to_the_root() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Advanced, W, H, PPD);
@@ -760,6 +774,8 @@ mod tests {
         let folders = Vec::from_fn(300, |k| entry(&format!("dir{k:03}"), folder(k)));
         app.set_files("/".into(), Ok(folders.clone()), LISTED);
         app.frame(&f, &i);
+        press(&mut app, Key::VolumeDown, 0);
+        assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenInternalStorage)));
         press(&mut app, Key::VolumeDown, 0);
         assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenEntry(0))), "the first entry, below the path");
         for _ in 0..40 {

@@ -1,6 +1,6 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, FastbootReturn, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Pick, Pinned, Place, Region, Rows,
     Screen, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
     BACKUP_PARTS, DATA_PART, DATA_PARTITION, FASTBOOT_CHOICES, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
@@ -149,9 +149,9 @@ pub const HOME_TITLE: &str = "Skyward";
 /// that wants it.
 const REBOOT_TARGETS: [(Text, Option<Text>); 6] = [
     (texts::reboot::target::SYSTEM, None),
-    (texts::reboot::target::RECOVERY, None),
-    (same("Fastboot"), Some(texts::reboot::target::FASTBOOT_NOTE)),
-    (same("Bootloader"), None),
+    (same("Recovery"), Some(texts::reboot::target::RECOVERY)),
+    (same("fastbootd"), Some(texts::reboot::target::FASTBOOT_NOTE)),
+    (same("Bootloader"), Some(texts::reboot::target::BOOTLOADER_NOTE)),
     (same("EDL"), Some(texts::reboot::target::EDL_NOTE)),
     (texts::reboot::target::POWER_OFF, None),
 ];
@@ -252,31 +252,20 @@ pub fn home_with_active(cx: &Ctx, active: Option<Screen>) -> Frame {
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
     out.extend(card.rows[1..].iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));
     y = card.bottom + t.m.card_gap;
-    let mut rows = Vec::new();
-    let mut opens = Vec::new();
-    let starts = systems_value(cx);
-    if cx.state.offers(Screen::Systems) {
-        let row = Row::new(l.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems);
-        rows.push(match &starts {
-            Some(value) => row.trail(Trail::Value(value)),
-            None => row,
-        });
-        opens.push(Action::Open(Screen::Systems));
-    }
-    if !rows.is_empty() {
-        let first_active = opens.iter().position(|open| active.is_some_and(|a| *open == Action::Open(a)));
-        let first = widgets::list_active(&mut c, t, f, y, &rows, first_active);
-        out.extend(hits(&first.rows, &opens));
+    if cx.state.systems_on_home() {
+        let first_active = (active == Some(Screen::Systems)).then_some(0);
+        let first = widgets::list_active(&mut c, t, f, y, &[systems_row(cx.state)], first_active);
+        out.extend(hits(&first.rows, &[Action::Open(Screen::Systems)]));
         y = first.bottom + t.m.card_gap;
     }
-    let tool_screens = [Screen::Install, Screen::Backup, Screen::Restore, Screen::Mount, Screen::Decrypt];
+    let tool_screens = [Screen::Decrypt, Screen::Install, Screen::Backup, Screen::Restore, Screen::Mount];
     let tools_active = active.and_then(|a| tool_screens.iter().position(|&s| s == a));
     let tools = widgets::list_active(&mut c, t, f, y, &[
+        Row::new(l.pick(texts::page::DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
         Row::new(l.pick(texts::page::INSTALL)).icon(GREEN, Icon::Install),
         Row::new(l.pick(texts::page::BACKUP)).icon(BLUE, Icon::Backup),
         Row::new(l.pick(texts::page::RESTORE)).icon(PURPLE, Icon::Restore),
         Row::new(l.pick(texts::page::MOUNT)).icon(SLATE, Icon::Mount),
-        Row::new(l.pick(texts::page::DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
     ], tools_active);
     out.extend(hits(&tools.rows, &tool_screens.map(Action::Open)));
     y = tools.bottom + t.m.card_gap;
@@ -296,18 +285,15 @@ pub fn home_with_active(cx: &Ctx, active: Option<Screen>) -> Frame {
     Frame { back: false, fold: Some(fold), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
 }
 
-/// What the home page says beside its entry to the systems: the one that
-/// starts, where a second system is installed, once they are read.
-fn systems_value(cx: &Ctx) -> Option<String> {
-    let l = cx.state.lang;
-    match &cx.state.systems {
-        Some(Ok(systems)) => Some(match (&systems.other, starting(systems)) {
-            (None, _) => l.pick(texts::home::NO_SECOND_SYSTEM).into(),
-            (Some(_), Who::Installed) => systems.installed.name.clone(),
-            (Some(other), Who::Other) => other.name.clone(),
-        }),
-        _ => None,
-    }
+fn systems_row(state: &State) -> Row<'_> {
+    let row = Row::new(state.lang.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems);
+    let Some(Ok(systems)) = &state.systems else { return row };
+    let value = match (&systems.other, starting(systems)) {
+        (None, _) => state.lang.pick(texts::home::NO_SECOND_SYSTEM),
+        (Some(_), Who::Installed) => &systems.installed.name,
+        (Some(other), Who::Other) => &other.name,
+    };
+    row.trail(Trail::Value(value))
 }
 
 fn update_value(cx: &Ctx) -> &'static str {
@@ -350,10 +336,7 @@ pub fn settings(cx: &Ctx) -> Frame {
     let waiting = s.file_transfer && matches!(s.data, Data::Closed | Data::Opening | Data::Locked { user: 0, .. });
     let note = if waiting { texts::settings::FILE_TRANSFER_WAITING } else { texts::settings::FILE_TRANSFER_NOTE };
     y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(note));
-    y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::DEBUGGING));
-    let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
-    out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
-    y = widgets::section(&mut c, t, f, debug.bottom, l.pick(texts::settings::ABOUT));
+    y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::ABOUT));
     let rows = [Row::new(l.pick(texts::page::ABOUT)).trail(Trail::Value(PKJ110_VERSION.unwrap_or(VERSION)))];
     let opens = [Action::Open(Screen::About)];
     let about = widgets::list(&mut c, t, f, y, &rows);
@@ -453,7 +436,7 @@ pub fn about(cx: &Ctx) -> Frame {
     let art = HeroArt {
         wordmark: widgets::wordmark(t, f, "Skyward", m.dp(233.7), m.dp(37.8)),
         version: widgets::version_line(t, f, port.as_deref().unwrap_or(VERSION)),
-        author: widgets::author_line(t, f, AUTHOR),
+        author: widgets::author_line(t, f, if port.is_some() { "© 2026 Kirk Lin & LaoLao" } else { AUTHOR }),
         runs: canvas.runs(),
     };
     Frame { header: false, hero: Some(art), ..Frame::new(t, canvas, out, cx.state.lang.pick(texts::page::ABOUT), summary_top) }
@@ -707,7 +690,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
 /// Reboot target picker with a swipe-to-confirm control.
 pub fn reboot(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let mut c = page(cx);
+    let mut c = long_page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
     let mut y = widgets::section_first(&mut c, t, f, top, l.pick(texts::reboot::TO));
@@ -741,7 +724,7 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let (label, danger) = confirm_label(Confirm::Reboot, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Reboot) });
-    Frame::new(t, c, out, l.pick(texts::page::REBOOT), top)
+    Frame::new(t, fit(c, t, track.y + track.h), out, l.pick(texts::page::REBOOT), top)
 }
 
 /// Installing, opened from the home page: the system on the phone now, and
@@ -1449,35 +1432,38 @@ fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, o
 pub fn search(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
-    let mut c = page(cx);
-    let mut out = Vec::new();
     let (at, cancel) = widgets::search_layout(t);
-    let field = widgets::search_field(&mut c, t, f, at.x, at.w, at.y + at.h / 2.0, &s.search, l.pick(texts::search::HINT));
-    widgets::cancel_button(&mut c, t, cancel);
-    out.push(Hit { rect: cancel, action: Action::CloseSearch });
-    let top = field.field.y + field.field.h + m.dp(12.0);
-    let kb_top = m.h as f32 - widgets::keyboard_height(t);
+    let top = (at.y + at.h + m.dp(12.0)).ceil();
+    let mut head = Canvas::new(m.w, top as u32);
+    head.clear(t.pal.bg);
+    let field = widgets::search_field(&mut head, t, f, at.x, at.w, at.y + at.h / 2.0, &s.search, l.pick(texts::search::HINT));
+    widgets::cancel_button(&mut head, t, cancel);
+    let mut controls = vec![Hit { rect: cancel, action: Action::CloseSearch }];
+    if let Some(rect) = field.clear {
+        controls.push(Hit { rect, action: Action::ClearSearch });
+    }
+    let pinned = Pinned { canvas: head, top: 0.0, hits: controls };
+    let find = l.pick(texts::search::SEARCH);
+    let mut keyboard = Canvas::new(m.w, (widgets::keyboard_height(t).ceil() as u32).min(m.h));
+    let keys = widgets::keyboard(&mut keyboard, t, f, l, 0.0, s.keyboard, s.key_held(), find);
+    let body_h = m.h - keyboard.h;
+    let dock = Dock { canvas: keyboard, hits: keys.into_iter().map(|(rect, cap)| Hit { rect, action: Action::Type(cap) }).collect() };
+
+    let found = search::find_on(&s.search, l, |screen| s.offers(screen));
+    let rows: Vec<_> = found.iter().map(|e| Row::new(l.pick(e.title)).subtitle(l.pick(e.place_on(s)))).collect();
+    let height = (top + widgets::list_height(t, f, &rows) + m.bottom_margin).ceil() as u32;
+    let mut c = sheet(cx, height.max(body_h), t.pal.bg);
+    let mut out = Vec::new();
     if s.search.trim().is_empty() {
         widgets::footnote(&mut c, t, f, top, l.pick(texts::search::HOW));
+    } else if found.is_empty() {
+        let none = texts::search::none(l, s.search.trim());
+        widgets::list(&mut c, t, f, top, &[Row::new(&none).trail(Trail::None)]);
     } else {
-        let found = search::find_on(&s.search, l, |screen| s.offers(screen));
-        if found.is_empty() {
-            let none = texts::search::none(l, s.search.trim());
-            widgets::list(&mut c, t, f, top, &[Row::new(&none).trail(Trail::None)]);
-        } else {
-            let rows: Vec<Row> = found.iter().map(|e| Row::new(l.pick(e.title)).subtitle(l.pick(e.place))).collect();
-            let list = widgets::list(&mut c, t, f, top, &rows);
-            // The keyboard covers what does not fit above it.
-            let shown = list.rows.iter().zip(&found).filter(|(r, _)| r.y + r.h <= kb_top);
-            out.extend(shown.map(|(&rect, e)| Hit { rect, action: Action::Open(e.screen) }));
-        }
+        let list = widgets::list(&mut c, t, f, top, &rows);
+        out.extend(list.rows.into_iter().zip(found).map(|(rect, e)| Hit { rect, action: e.action }));
     }
-    let find = l.pick(texts::search::SEARCH);
-    keyboard_hits(&mut c, t, f, s, find, &mut out);
-    if let Some(rect) = field.clear {
-        out.push(Hit { rect, action: Action::ClearSearch });
-    }
-    Frame { back: false, header: false, caret: Some(field.caret), ..Frame::new(t, c, out, find, 0.0) }
+    Frame { back: false, header: false, caret: Some(field.caret), pinned: Some(pinned), dock: Some(dock), ..Frame::new(t, c, out, find, top) }
 }
 
 /// Backing up: what to take, where it goes, and how.
@@ -1865,31 +1851,25 @@ pub fn backup_job(cx: &Ctx) -> Frame {
 /// Tools for the experienced.
 pub fn advanced(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
-    let mut c = page(cx);
+    let mut c = long_page(cx);
     let top = t.m.content_top;
-    let mut rows = vec![
-        Row::new(l.pick(texts::page::FILES)).icon(BLUE, Icon::Folder),
-        Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
-        Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
-        Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
-        Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
-        Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
+    let entries = [
+        (Screen::Files, Row::new(l.pick(texts::page::FILES)).icon(BLUE, Icon::Folder)),
+        (Screen::Terminal, Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)),
+        (Screen::AppThaw, Row::new(l.pick(texts::app_thaw::TITLE)).icon(BLUE, Icon::Snowflake)),
+        (Screen::Logs, Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log)),
+        (Screen::Update, Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx)))),
+        (Screen::Systems, systems_row(cx.state)),
+        (Screen::Relabel, Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield)),
+        (Screen::Filesystems, Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount)),
     ];
-    let mut actions = vec![
-        Action::Open(Screen::Files),
-        Action::Open(Screen::Terminal),
-        Action::Open(Screen::Relabel),
-        Action::Open(Screen::Filesystems),
-        Action::Open(Screen::Logs),
-        Action::Open(Screen::Update),
-    ];
-    if cx.state.offers(Screen::AppThaw) {
-        rows.insert(0, Row::new(l.pick(texts::app_thaw::TITLE)).icon(BLUE, Icon::Snowflake));
-        actions.insert(0, Action::Open(Screen::AppThaw));
-    }
+    let (actions, rows): (Vec<_>, Vec<_>) = entries.into_iter()
+        .filter(|(screen, _)| cx.state.offers(*screen) && !(*screen == Screen::Systems && cx.state.systems_on_home()))
+        .map(|(screen, row)| (Action::Open(screen), row))
+        .unzip();
     let tools = widgets::list(&mut c, t, f, top, &rows);
     let out = hits(&tools.rows, &actions);
-    Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
+    Frame::new(t, fit(c, t, tools.bottom), out, l.pick(texts::page::ADVANCED), top)
 }
 
 fn app_thaw(cx: &Ctx) -> Frame {
@@ -2307,7 +2287,17 @@ pub fn files(cx: &Ctx) -> Frame {
     });
     let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
     let root = l.pick(texts::files::ROOT);
-    Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
+    let mut frame = listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES));
+    if s.files.path == "/" {
+        let rect = files::storage_shortcut(&mut frame.canvas, t, f, place_name(l, Place::Storage));
+        frame.hits.push(Hit { rect, action: Action::OpenInternalStorage });
+        if let Some(rows) = &mut frame.rows {
+            for edge in &mut rows.edges {
+                *edge += rect.h;
+            }
+        }
+    }
+    Frame { dock, button, ..frame }
 }
 
 /// A place's folders and the files in them that can be installed, to
@@ -2951,7 +2941,7 @@ pub fn systems(cx: &Ctx) -> Frame {
 /// keys and lit where they are.
 pub fn fastboot(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let mut c = page(cx);
+    let mut c = long_page(cx);
     let top = t.m.content_top;
     let y = if let Some(FastbootReturn::Failed(why)) = &s.fastboot_return {
         let rows = [Row::new(l.pick(texts::fastboot::RETURN_FAILED)).trail(Trail::None)];
@@ -2979,7 +2969,10 @@ pub fn fastboot(cx: &Ctx) -> Frame {
     let state = widgets::list(&mut c, t, f, y, &facts);
     let y = widgets::footnote(&mut c, t, f, state.bottom, l.pick(texts::fastboot::NOTE));
     let y = widgets::section(&mut c, t, f, y, l.pick(texts::fastboot::LEAVE));
-    let rows: Vec<Row> = FASTBOOT_CHOICES.iter().map(|&(title, _)| Row::new(l.pick(title)).trail(Trail::None)).collect();
+    let rows: Vec<Row> = FASTBOOT_CHOICES.iter().map(|&(title, action)| {
+        let row = Row::new(l.pick(title)).trail(Trail::None);
+        if action == Action::EnterRecovery { row.subtitle(l.pick(texts::reboot::target::RECOVERY)) } else { row }
+    }).collect();
     let choices = widgets::list(&mut c, t, f, y, &rows);
     let actions: Vec<Action> = FASTBOOT_CHOICES.iter().map(|&(_, action)| action).collect();
     let out = if s.fastboot_return.as_ref().is_some_and(|stage| stage.step().is_some()) {
@@ -2987,8 +2980,8 @@ pub fn fastboot(cx: &Ctx) -> Frame {
     } else {
         hits(&choices.rows, &actions)
     };
-    widgets::footnote(&mut c, t, f, choices.bottom, l.pick(texts::fastboot::KEYS));
-    Frame { back: false, ..Frame::new(t, c, out, "Fastboot", top) }
+    let bottom = widgets::footnote(&mut c, t, f, choices.bottom, l.pick(texts::fastboot::KEYS));
+    Frame { back: false, ..Frame::new(t, fit(c, t, bottom), out, "fastbootd", top) }
 }
 
 /// Where to go once what the system asked for has stopped or cannot be

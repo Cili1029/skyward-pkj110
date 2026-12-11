@@ -2,12 +2,13 @@
 
 这是 OPPO Find X8 Ultra 国行版（`PKJ110` / `OP5DD3L1`）的第三方 Recovery，基于 [Skyward v0.5.2](https://github.com/kirklin/skyward)，使用 [GPL-3.0-or-later 许可证](LICENSE)。本项目的实机验证针对 ColorOS `PKJ110_15.0.1.622(CN01)`。
 
-当前正式版为 **v0.1.3**。可从 [GitHub Releases](https://github.com/Cili1029/skyward-pkj110/releases) 下载镜像，下载后按下表核对 SHA-256。各版更新见 [v0.1.3 发行说明](docs/releases/v0.1.3.md) 和 [v0.1.2 发行说明](docs/releases/v0.1.2.md)。
+当前正式版为 **v0.1.4**，可从 [GitHub Releases](https://github.com/Cili1029/skyward-pkj110/releases) 下载镜像，并按下表核对 SHA-256。各版更新见 [v0.1.4 发行说明](docs/releases/v0.1.4.md)、[v0.1.3 发行说明](docs/releases/v0.1.3.md) 和 [v0.1.2 发行说明](docs/releases/v0.1.2.md)。
 
 ## 正式发行镜像校验
 
 | 版本 | GitHub 发行附件 | SHA-256 |
 | --- | --- | --- |
+| v0.1.4 | `PKJ110-622-Skyward-v0.1.4.img` | `79f7c21fe2fd9a632ee1eb6c6b727a1adff61d7a81c33dc20bcae02ed07ac689` |
 | v0.1.3 | `PKJ110-622-Skyward-v0.1.3.img` | `b817f34e70534a9bb806bb0be1236f39df8bb90edc79e22714590aee0a749d46` |
 | v0.1.2 | `PKJ110-622-Skyward-v0.1.2.img` | `4fb0788cf060b68620715f4b9a1dc25dfe8a93fda65c9f074c702fdf103f5705` |
 | v0.1.1 | `PKJ110-622-Skyward-v0.1.1.img` | `982d61abcfab11b13fcb96233e8c0089d03b41a955905483684a91728152d2ca` |
@@ -21,6 +22,7 @@
 | --- | --- |
 | Recovery 界面 | 已验证启动、触控、亮度调节、振动，以及状态栏的时间、电量和电池温度。暂时读不到电量时，电池图标显示问号。 |
 | 内部存储 | 已使用本机锁屏凭据解密机主存储并读取文件。每次重新进入 Recovery 后，如需访问受保护的文件，要再次解密。 |
+| 文件管理与搜索 | 根目录提供带专属图标的「内部存储」入口；搜索结果可直接打开对应功能，并在需要时定位到设置项。 |
 | USB 文件传输 | 已验证 Windows 与手机通过 MTP 双向复制文件。文件传输开启但机主存储尚未解密时，设置页显示「已开启，等待解密」。 |
 | 应用解冻 | 已验证列表和确认页显示应用名称、图标和包名。用 Hail「Root 停用」的应用解冻后从列表消失，重启系统后可正常打开。已核对成功写入后临时备份无残留。 |
 | 终端与屏幕键盘 | 已验证 TXT 导入、编辑、执行和取消。Shift 支持小写、单次大写和锁定大写，切到数字再返回仍保留大写锁定。 |

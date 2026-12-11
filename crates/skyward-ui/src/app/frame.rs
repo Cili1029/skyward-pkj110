@@ -104,6 +104,7 @@ impl Rows {
 /// it shows.
 pub struct Pinned {
     pub canvas: Canvas,
+    /// A strip starting at zero stays at the screen origin, above the content.
     pub top: f32,
     /// In the strip's own coordinates.
     pub hits: Vec<Hit>,

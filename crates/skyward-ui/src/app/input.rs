@@ -32,6 +32,7 @@ impl App {
         // held down was doing comes to nothing, and a page sliding comes to
         // rest.
         if matches!(ev, Touch::Down(..)) {
+            self.transfer_reveal = None;
             self.prefer_touch();
             self.drop_button();
             self.end_turn();
@@ -304,6 +305,22 @@ impl App {
         };
         if held != self.state.held {
             let was = std::mem::replace(&mut self.state.held, held);
+            if self.screen() == Screen::Search
+                && let Some(dock) = self.frame.as_mut().and_then(|fr| fr.dock.as_mut())
+            {
+                for action in [was, held].into_iter().flatten() {
+                    if let Some(hit) = dock.hits.iter().find(|h| h.action == action) {
+                        let r = hit.rect;
+                        let mut band = Canvas::band(m.w, dock.canvas.h, r.y.floor() as u32..(r.y + r.h).ceil() as u32,
+                            r.x.floor() as u32..(r.x + r.w).ceil() as u32, t.pal.bg);
+                        let l = self.state.lang;
+                        widgets::keyboard(&mut band, &t, f, l, 0.0, self.state.keyboard, self.state.key_held(), l.pick(texts::search::SEARCH));
+                        dock.canvas.replace(&band);
+                    }
+                }
+                self.dirty = true;
+                return fx;
+            }
             // Only the rows of what is let go and what is held change.
             let rects: Option<Vec<Rect>> = self
                 .frame

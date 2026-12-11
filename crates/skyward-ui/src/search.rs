@@ -1,4 +1,4 @@
-use crate::app::Screen;
+use crate::app::{Action, Screen, State};
 use crate::lang::{same, Lang, Text};
 use crate::texts::{self, page, search::keys};
 use unicode_script::{Script, UnicodeScript};
@@ -9,6 +9,7 @@ pub struct Entry {
     /// Where it lives, shown under the title.
     pub place: Text,
     pub screen: Screen,
+    pub action: Action,
     /// What it answers to besides its title, in each language: words in
     /// the Latin letters the keyboard types, with a space between them.
     /// Chinese gives pinyin in full and by initials, a language written in
@@ -18,7 +19,17 @@ pub struct Entry {
 }
 
 const fn entry(title: Text, place: Text, screen: Screen, keys: Text) -> Entry {
-    Entry { title, place, screen, keys }
+    Entry { title, place, screen, keys, action: Action::Open(screen) }
+}
+
+impl Entry {
+    pub(crate) fn place_on(&self, state: &State) -> Text {
+        if self.screen == Screen::Systems && state.systems_on_home() {
+            HOME
+        } else {
+            self.place
+        }
+    }
 }
 
 /// A title as the keyboard can type it: in small letters, each Latin
@@ -36,7 +47,7 @@ fn typed(title: &str) -> String {
 
 /// A partition, named the same in every language.
 const fn partition(name: &'static str, place: Text, screen: Screen) -> Entry {
-    Entry { title: same(name), place, screen, keys: same("") }
+    entry(same(name), place, screen, same(""))
 }
 
 const HOME: Text = page::HOME;
@@ -46,7 +57,7 @@ const SETTINGS: Text = page::SETTINGS;
 const MOUNT: Text = page::MOUNT;
 
 pub const ENTRIES: &[Entry] = &[
-    entry(page::DUAL_BOOT, HOME, Screen::Systems, keys::DUAL_BOOT),
+    entry(page::DECRYPT, HOME, Screen::Decrypt, keys::DECRYPT),
     entry(INSTALL, HOME, Screen::Install, keys::INSTALL),
     entry(texts::install::title::FROM_STORAGE, INSTALL, Screen::Install, keys::FROM_STORAGE),
     entry(texts::install::title::FROM_USB_DRIVE, INSTALL, Screen::Install, keys::FROM_USB_DRIVE),
@@ -58,17 +69,18 @@ pub const ENTRIES: &[Entry] = &[
     entry(ADVANCED, HOME, Screen::Advanced, keys::ADVANCED),
     entry(page::FILES, ADVANCED, Screen::Files, keys::FILES),
     entry(page::TERMINAL, ADVANCED, Screen::Terminal, keys::TERMINAL),
-    entry(page::RELABEL, ADVANCED, Screen::Relabel, keys::RELABEL),
-    entry(page::FILESYSTEMS, ADVANCED, Screen::Filesystems, keys::FILESYSTEMS),
     entry(page::LOGS, ADVANCED, Screen::Logs, keys::LOGS),
     entry(page::UPDATE, ADVANCED, Screen::Update, keys::UPDATE),
+    entry(page::DUAL_BOOT, ADVANCED, Screen::Systems, keys::DUAL_BOOT),
+    entry(page::RELABEL, ADVANCED, Screen::Relabel, keys::RELABEL),
+    entry(page::FILESYSTEMS, ADVANCED, Screen::Filesystems, keys::FILESYSTEMS),
     entry(SETTINGS, HOME, Screen::Settings, keys::SETTINGS),
     entry(texts::settings::DARK_MODE, SETTINGS, Screen::Settings, keys::DARK_MODE),
     entry(texts::settings::SCREEN_BRIGHTNESS, SETTINGS, Screen::Settings, keys::BRIGHTNESS),
     entry(page::SCREEN_TIMEOUT, SETTINGS, Screen::ScreenOff, keys::SCREEN_TIMEOUT),
     entry(texts::settings::VIBRATION_INTENSITY, SETTINGS, Screen::Settings, keys::VIBRATION_INTENSITY),
     entry(texts::settings::TOUCH_VIBRATION, SETTINGS, Screen::Settings, keys::TOUCH_VIBRATION),
-    entry(texts::settings::FILE_TRANSFER, SETTINGS, Screen::Settings, keys::FILE_TRANSFER),
+    Entry { action: Action::LocateFileTransfer, ..entry(texts::settings::FILE_TRANSFER, SETTINGS, Screen::Settings, keys::FILE_TRANSFER) },
     entry(page::LANGUAGE, SETTINGS, Screen::Language, keys::LANGUAGE),
     entry(page::TIME_ZONE, SETTINGS, Screen::TimeZone, keys::TIME_ZONE),
     entry(page::REBOOT, HOME, Screen::Reboot, keys::REBOOT),
@@ -133,6 +145,9 @@ mod tests {
 
     #[test]
     fn pinyin_initials_and_english_all_find_a_feature() {
+        for q in ["解密", "jiemi", "jm"] {
+            assert_eq!(titles(q).first(), Some(&"解密"));
+        }
         assert_eq!(titles("bf"), ["备份"]);
         assert_eq!(titles("beifen"), ["备份"]);
         assert_eq!(titles("Backup"), ["备份"]);

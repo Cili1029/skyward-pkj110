@@ -525,7 +525,6 @@ general = "一般"
 file_transfer = "檔案傳輸"
 file_transfer_note = "開啟後，可在電腦上管理內部儲存空間中的檔案，需先完成「解密」。"
 file_transfer_waiting = "已開啟，等待解密"
-debugging = "偵錯"
 about = "關於"
 
 [reboot]
@@ -536,7 +535,8 @@ current = "{slot}（目前）"
 [reboot.target]
 system = "系統"
 recovery = "復原模式"
-fastboot_note = "使用者空間 fastbootd"
+fastboot_note = "使用者空間模式"
+bootloader_note = "開機載入程式"
 edl_note = "高通緊急下載模式"
 power_off = "關機"
 
@@ -784,6 +784,7 @@ in_about = "設定 > 關於手機"
 in_specs = "設定 > 關於手機 > 全部規格與資訊"
 
 [search.keys]
+decrypt = "jiemi jm"
 dual_boot = "shuangxitong sxt qiehuanxitong qhxt duoxitong dxt"
 install = "anzhuang az shuaji sj"
 from_storage = "congneibucunchuanzhuang cnbccaz neicun"

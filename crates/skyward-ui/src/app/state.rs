@@ -305,6 +305,11 @@ impl State {
         }
     }
 
+    /// Show a dedicated home card once the second system has been found.
+    pub fn systems_on_home(&self) -> bool {
+        self.dual_boot && matches!(&self.systems, Some(Ok(systems)) if systems.other.is_some())
+    }
+
     pub fn offers(&self, screen: Screen) -> bool {
         match screen {
             Screen::Systems => self.dual_boot,

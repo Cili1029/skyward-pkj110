@@ -295,6 +295,8 @@ pub enum Action {
     /// Open the file manager's entry at this place in the folder: a folder
     /// to look in, a text file to edit, or what can be done with any other.
     OpenEntry(usize),
+    OpenInternalStorage,
+    LocateFileTransfer,
     /// Open the terminal in the folder the file manager shows.
     TerminalHere,
     ImportTxt,
@@ -936,7 +938,7 @@ fn dim_span(after: u64) -> u64 {
 /// Where a pinned strip shows on a page scrolled to `offset`: with the page,
 /// or just under the bar once the page has carried it that far.
 fn pinned_top(t: &Theme, p: &Pinned, offset: f32) -> f32 {
-    (p.top - offset).max(widgets::bar_bottom(t))
+    if p.top == 0.0 { 0.0 } else { (p.top - offset).max(widgets::bar_bottom(t)) }
 }
 
 /// Whether `r` reaches into the band of the screen from `top` to `bottom`.
@@ -994,6 +996,12 @@ struct RowPress {
     rect: Rect,
     rise: u64,
     fall: Option<u64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransferReveal {
+    AfterPageOpens,
+    Scrolling,
 }
 
 impl RowPress {
@@ -1082,10 +1090,8 @@ fn row_part(r: Rect, canvas: &Canvas) -> (u32, u32, u32, u32) {
 
 /// The keyboard at the foot of a typing page's `frame`, and where it rests.
 fn keyboard_strip(t: &Theme, frame: &Frame) -> (Canvas, i32) {
-    let top = (t.m.h as f32 - widgets::keyboard_height(t)).floor() as i32;
-    let mut strip = Canvas::new(frame.canvas.w, (frame.canvas.h as i32 - top).max(0) as u32);
-    strip.put_rows(&frame.canvas, top, frame.canvas.h as i32, 0);
-    (strip, top)
+    let keyboard = &frame.dock.as_ref().expect("the search keyboard is docked").canvas;
+    (keyboard.clone(), t.m.h as i32 - keyboard.h as i32)
 }
 
 pub struct App {
@@ -1205,6 +1211,8 @@ pub struct App {
     /// The row a finger holds down, or let go of while it fades back, and
     /// the part of the page it lies on as drawn and as drawn held down.
     row_press: Option<RowPress>,
+    /// Reveal the USB switch after navigation, then highlight it when the scroll settles.
+    transfer_reveal: Option<TransferReveal>,
     row_art: Option<(Canvas, Canvas)>,
     /// How the page showed on the last frame, while it can be drawn so
     /// again: until it is rendered anew.
@@ -1294,6 +1302,7 @@ impl App {
             caret_shown: false,
             morph: None,
             row_press: None,
+            transfer_reveal: None,
             row_art: None,
             shown: None,
             turn: None,

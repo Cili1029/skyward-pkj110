@@ -172,11 +172,14 @@ mod tests {
         }
     }
 
-    /// The systems page opened from the home page of a phone that can hold
-    /// a second system, with the systems read.
+    /// Open the systems page using the entry for this device's installation.
     fn systems_page(f: &Fonts, i: &DeviceInfo, systems: Overview) -> App {
         let mut app = App::new(Screen::Home, W, H, PPD);
         app.state.dual_boot = true;
+        app.set_systems(Ok(systems.clone()));
+        if systems.other.is_none() {
+            tap(&mut app, f, i, Action::Open(Screen::Advanced));
+        }
         assert_eq!(tap(&mut app, f, i, Action::Open(Screen::Systems)), vec![Effect::ReadSystems], "read as the page opens");
         app.set_systems(Ok(systems));
         app
@@ -184,6 +187,37 @@ mod tests {
 
     fn swipes(app: &mut App, f: &Fonts, i: &DeviceInfo) -> bool {
         app.frame(f, i).hits.iter().any(|h| matches!(h.action, Action::Confirm(_)))
+    }
+
+    #[test]
+    fn the_systems_entry_moves_between_advanced_and_home_with_the_installation() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        let check = |app: &App, expected: Option<Screen>| {
+            let t = app.theme();
+            let cx = Ctx { t: &t, f: &f, info: &i, state: &app.state, term: None, band: None };
+            for page in [Screen::Home, Screen::Advanced] {
+                let present = pages::render(page, &cx).hits.iter().any(|h| h.action == Action::Open(Screen::Systems));
+                assert_eq!(present, Some(page) == expected, "{page:?}");
+            }
+            let found = search::find_on("dual", Lang::En, |s| app.state.offers(s));
+            let place = found.first().map(|e| Lang::En.pick(e.place_on(&app.state)));
+            assert_eq!(place, expected.map(|page| Lang::En.pick(if page == Screen::Home { texts::page::HOME } else { texts::page::ADVANCED })));
+        };
+        check(&app, None);
+        app.state.dual_boot = true;
+        check(&app, Some(Screen::Advanced));
+        app.set_systems(Err("unreadable".into()));
+        check(&app, Some(Screen::Advanced));
+        tap(&mut app, &f, &i, Action::Open(Screen::Advanced));
+        tap(&mut app, &f, &i, Action::Open(Screen::Systems));
+        assert_eq!(app.sidebar_active(), Some(Screen::Advanced));
+        app.set_systems(Ok(two_systems()));
+        check(&app, Some(Screen::Home));
+        assert_eq!(app.sidebar_active(), Some(Screen::Systems));
+        app.set_systems(Ok(Overview { other: None, ..two_systems() }));
+        check(&app, Some(Screen::Advanced));
+        assert_eq!(app.sidebar_active(), Some(Screen::Advanced));
     }
 
     #[test]

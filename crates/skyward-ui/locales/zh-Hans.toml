@@ -525,7 +525,6 @@ general = "通用"
 file_transfer = "文件传输"
 file_transfer_note = "开启后，可在电脑上管理内部存储中的文件，需先完成「解密」。"
 file_transfer_waiting = "已开启，等待解密"
-debugging = "调试"
 about = "关于"
 
 [reboot]
@@ -536,7 +535,8 @@ current = "{slot}（当前）"
 [reboot.target]
 system = "系统"
 recovery = "恢复模式"
-fastboot_note = "用户空间 fastbootd"
+fastboot_note = "用户空间模式"
+bootloader_note = "引导加载程序"
 edl_note = "高通紧急下载模式"
 power_off = "关机"
 
@@ -784,6 +784,7 @@ in_about = "设置 > 关于本机"
 in_specs = "设置 > 关于本机 > 全部参数与信息"
 
 [search.keys]
+decrypt = "jiemi jm"
 dual_boot = "shuangxitong sxt qiehuanxitong qhxt duoxitong dxt"
 install = "anzhuang az shuaji sj"
 from_storage = "congneibucunchuanzhuang cnbccaz neicun"

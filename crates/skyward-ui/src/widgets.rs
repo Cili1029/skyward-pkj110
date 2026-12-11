@@ -1566,6 +1566,11 @@ pub fn list_active(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row],
     list_toned_active(c, t, f, top, rows, &Tone::page(t), active)
 }
 
+pub fn list_height(t: &Theme, f: &Fonts, rows: &[Row]) -> f32 {
+    let measure = Canvas::new(0, 0);
+    rows.iter().map(|r| layout(&measure, t, f, r).h).sum()
+}
+
 /// [`list`] in the given colours.
 pub fn list_toned(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row], tone: &Tone) -> Block {
     list_toned_active(c, t, f, top, rows, tone, None)

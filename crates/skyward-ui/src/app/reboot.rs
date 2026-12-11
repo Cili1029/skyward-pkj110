@@ -22,7 +22,7 @@ pub const TARGETS: [Target; 6] = [Target::System, Target::Recovery, Target::Fast
 /// keys move between them and the power key takes one.
 pub const FASTBOOT_CHOICES: [(Text, Action); 4] = [
     (texts::installed::REBOOT_TO_SYSTEM, Action::RebootTo(Target::System)),
-    (texts::afterwards::ENTER_RECOVERY, Action::EnterRecovery),
+    (same("Recovery"), Action::EnterRecovery),
     (texts::fastboot::REBOOT_TO_BOOTLOADER, Action::RebootTo(Target::Bootloader)),
     (texts::reboot::target::POWER_OFF, Action::RebootTo(Target::PowerOff)),
 ];
